@@ -16,6 +16,7 @@ import {
   storedLanguage,
 } from "./i18n";
 import { PwaActions, PwaNotices, usePwa } from "./Pwa";
+import { ReadingCadence } from "./ReadingTiming";
 import { startStatusStream } from "./statusStream";
 import type { BmsState } from "./types";
 import "./styles.css";
@@ -26,6 +27,7 @@ function App() {
   const [state, setState] = useState<BmsState | null>(null);
   const [streamLive, setStreamLive] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const cadence = useRef(new ReadingCadence());
   const lastTelemetry = useRef({ captured: "", receivedAt: 0 });
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -43,6 +45,12 @@ function App() {
     () =>
       startStatusStream({
         onStatus: (next) => {
+          if (next.telemetry) {
+            cadence.current.observe(
+              next.telemetry.captured_at,
+              next.stale_after_seconds,
+            );
+          }
           if (
             next.telemetry &&
             next.telemetry.captured_at !== lastTelemetry.current.captured
@@ -155,7 +163,20 @@ function App() {
           path="/overview"
           element={
             <>
-              <Overview state={state} live={live} i18n={i18n} />
+              <Overview
+                state={state}
+                live={live}
+                now={now}
+                intervalMs={cadence.current.intervalMs}
+                connected={!!(
+                  pwa.online &&
+                  streamLive &&
+                  state?.mqtt_connected &&
+                  state.bridge_online &&
+                  state.bms_connected
+                )}
+                i18n={i18n}
+              />
               <fieldset className="controls-fieldset" disabled={pwa.updating}>
                 <Controls
                   telemetry={state?.telemetry || null}

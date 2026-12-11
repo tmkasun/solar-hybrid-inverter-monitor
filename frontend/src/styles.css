@@ -181,6 +181,12 @@ nav a.active {
   font-size: 12px;
   color: #8aa59e;
 }
+.reading-timing {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
 .eyebrow {
   color: #57d6b1;
   letter-spacing: 2px;

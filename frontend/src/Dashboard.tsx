@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { ReadingTiming } from "./ReadingTiming";
 import { api } from "./api";
 import type { I18n } from "./i18n";
 import type {
@@ -26,10 +27,16 @@ const number = (value: number | null | undefined, digits = 2) =>
 export function Overview({
   state,
   live,
+  now,
+  intervalMs,
+  connected,
   i18n,
 }: {
   state: BmsState | null;
   live: boolean;
+  now: number;
+  intervalMs: number | null;
+  connected: boolean;
   i18n: I18n;
 }) {
   const t = i18n.t,
@@ -55,12 +62,14 @@ export function Overview({
           <span className="eyebrow">JK02_24S</span>
           <h2>{live ? t("live") : bms ? t("stale") : t("awaiting")}</h2>
         </div>
-        {bms && (
-          <small>
-            {t("updated")}:{" "}
-            {new Date(bms.captured_at).toLocaleString(i18n.locale)}
-          </small>
-        )}
+        <ReadingTiming
+          capturedAt={bms?.captured_at}
+          now={now}
+          intervalMs={intervalMs}
+          connected={connected}
+          live={live}
+          i18n={i18n}
+        />
       </div>
       {state?.error && (
         <p className="notice error" role="alert">
