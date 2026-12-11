@@ -12,14 +12,15 @@ class StatusUi {
   struct MqttInfo {
     bool ready;
     bool connecting;
+    bool onlineAcked;
     const char* host;
     uint16_t port;
     const char* clientId;
     MqttInfo(bool isReady = false, bool isConnecting = false,
-             const char* brokerHost = "", uint16_t brokerPort = 0,
-             const char* mqttClientId = "")
-        : ready(isReady), connecting(isConnecting), host(brokerHost),
-          port(brokerPort), clientId(mqttClientId) {}
+             bool isOnlineAcked = false, const char* brokerHost = "",
+             uint16_t brokerPort = 0, const char* mqttClientId = "")
+        : ready(isReady), connecting(isConnecting), onlineAcked(isOnlineAcked),
+          host(brokerHost), port(brokerPort), clientId(mqttClientId) {}
   };
 
  private:
@@ -70,8 +71,9 @@ class StatusUi {
       }
     } else {
       canvas_.print("MQTT: ");
-      canvas_.print(mqtt.ready ? "Connected"
-                   : !wifi ? "Waiting Wi-Fi"
+      canvas_.print(!wifi ? "Waiting Wi-Fi"
+                   : mqtt.ready && mqtt.onlineAcked ? "Connected"
+                   : mqtt.ready ? "Syncing..."
                    : mqtt.connecting ? "Connecting..."
                    : "Disconnected");
       char line[22];

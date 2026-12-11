@@ -39,6 +39,19 @@ int main() {
   current.valid = false;
   assert(!current.fresh(50, 2));
 
+  // A connected but silent link must recover, with a full startup grace period.
+  const uint32_t readyAt = UINT32_MAX - 5000;
+  assert(!current.stalled(readyAt + 29999, 2, readyAt));
+  assert(current.stalled(readyAt + 30000, 2, readyAt));
+  current.valid = true; current.generation = 2; current.at = readyAt + 20000;
+  assert(!current.stalled(readyAt + 30000, 2, readyAt));
+  assert(!current.stalled(current.at + 29999, 2, readyAt));
+  assert(current.stalled(current.at + 30000, 2, readyAt));
+  assert(current.stalled(readyAt + 30000, 3, readyAt)); // Old session reading.
+  current.at = readyAt - 1000; // A reading received during local initialization.
+  assert(!current.stalled(readyAt + 29999, 2, readyAt));
+  assert(current.stalled(readyAt + 30000, 2, readyAt));
+
   uint8_t request[20];
   // Exact Python build_command(reg, length=0) wire fixtures.
   const uint8_t expected97[20] = {0xAA, 0x55, 0x90, 0xEB, 0x97, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x11};

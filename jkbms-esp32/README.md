@@ -45,7 +45,8 @@ seconds with a 300 ms slide to the left:
   in amperes to two decimal places. Before telemetry arrives it shows
   “Waiting for data”; after ten seconds without valid telemetry, “Current stale”.
   Disconnecting the BMS clears the reading.
-- **MQTT:** connection status (`Connected`, `Waiting Wi-Fi`, `Connecting...`, or
+- **MQTT:** connection status (`Connected` once `jkbms/bridge/status` `online`
+  is acknowledged, `Syncing...`, `Waiting Wi-Fi`, `Connecting...`, or
   `Disconnected`), broker `host:port`, and bridge client ID suffix.
 
 The local current decoder uses the existing **JK02_24S** layout: signed
@@ -225,6 +226,15 @@ fresh telemetry and balancer writes using a fresh settings read-back.
 
 - BLE connection timeout is five seconds. Failed attempts back off from one to
   thirty seconds; exact-name discovery scans for three seconds when no MAC is set.
+- A ready BLE connection with no valid cell readings for thirty seconds is
+  disconnected and initialized again, including when MQTT is unavailable. Each
+  connection gets a thirty-second grace period after initialization. The UI still
+  marks readings stale after ten seconds. Recovery logs `BMS telemetry stalled`;
+  rejected MQTT frame publishes log `MQTT frame publish failed` with heap usage.
+- Serial logs include Wi-Fi disconnect reason codes and a health summary every
+  ten seconds with uptime, Wi-Fi signal, MQTT/BLE state, local telemetry age, and
+  free heap. Capture these during an outage to distinguish Wi-Fi loss, MQTT loss,
+  reboots, and a stalled BMS stream. An age of `4294967295` means no valid reading.
 - Wi-Fi reconnect attempts run every ten seconds while disconnected. MQTT attempts
   use independent exponential backoff capped at thirty seconds; a connection
   attempt exceeding ten seconds is abandoned.
@@ -233,7 +243,7 @@ fresh telemetry and balancer writes using a fresh settings read-back.
   `coex_core_enable` during BLE initialization. Keep it enabled on reconnects.
   A 15-second hardware task watchdog is fed by the Arduino loop and BLE worker.
 - MQTT uses a chip-specific `jkbms-bridge-…` client ID, clean sessions, and a
-  ten-second keepalive. Retained `offline` is its Last Will. Both connection
+  twenty-second keepalive. Retained `offline` is its Last Will. Both connection
   statuses are republished on reconnect, and command subscriptions are restored.
 - The frame queue has eight entries and the command queue four. Commands expire
   after one second; retained MQTT commands and payloads other than 20 bytes are

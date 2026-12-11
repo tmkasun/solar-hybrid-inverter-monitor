@@ -29,6 +29,12 @@ struct Current {
   bool fresh(uint32_t now, uint32_t epoch) const {
     return valid && epoch == generation && uint32_t(now - at) <= 10000;
   }
+  bool stalled(uint32_t now, uint32_t epoch, uint32_t readyAt) const {
+    // Give every new connection a full grace period, even if startup received
+    // a reading before readiness. Old generations cannot keep a new link alive.
+    return uint32_t(now - readyAt) >= 30000
+        && (!(valid && generation == epoch) || uint32_t(now - at) >= 30000);
+  }
 };
 
 inline void startupRequest(uint8_t reg, uint8_t (&data)[20]) {
