@@ -1,0 +1,505 @@
+import { FormEvent, useEffect, useState } from "react";
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { api } from "./api";
+import type { I18n } from "./i18n";
+import type {
+  BmsState,
+  HistoryRange,
+  HistoryRequest,
+  HistorySample,
+  SwitchTarget,
+  Telemetry,
+} from "./types";
+
+const number = (value: number | null | undefined, digits = 2) =>
+  value == null ? "—" : value.toFixed(digits);
+
+export function Overview({
+  state,
+  live,
+  i18n,
+}: {
+  state: BmsState | null;
+  live: boolean;
+  i18n: I18n;
+}) {
+  const t = i18n.t,
+    bms = state?.telemetry;
+  const metrics: [string, string, string][] = [
+    [t("voltage"), number(bms?.pack_voltage_v, 3), "V"],
+    [t("current"), number(bms?.pack_current_a, 3), "A"],
+    [t("power"), number(bms?.pack_power_w, 1), "W"],
+    [t("soc"), number(bms?.soc_percent, 0), "%"],
+    [t("capacity"), number(bms?.remaining_capacity_ah, 1), "Ah"],
+    [t("cycles"), number(bms?.cycle_count, 0), ""],
+    [
+      t("temperatures"),
+      `${number(bms?.mos_temperature_c, 1)} / ${number(bms?.battery_t1_c, 1)} / ${number(bms?.battery_t2_c, 1)}`,
+      "°C · MOS / T1 / T2",
+    ],
+    [t("delta"), number(bms?.cell_delta_mv, 0), "mV"],
+  ];
+  return (
+    <>
+      <div className={`section-heading ${live ? "" : "muted"}`}>
+        <div>
+          <span className="eyebrow">JK02_24S</span>
+          <h2>{live ? t("live") : bms ? t("stale") : t("awaiting")}</h2>
+        </div>
+        {bms && (
+          <small>
+            {t("updated")}:{" "}
+            {new Date(bms.captured_at).toLocaleString(i18n.locale)}
+          </small>
+        )}
+      </div>
+      {state?.error && (
+        <p className="notice error" role="alert">
+          {state.error}
+        </p>
+      )}
+      {!!bms?.alarms.length && (
+        <aside className="notice warning" role="alert">
+          <strong>{t("alarms")}</strong>
+          <ul>
+            {bms.alarms.map((alarm) => (
+              <li key={alarm.bit}>{alarm.label}</li>
+            ))}
+          </ul>
+        </aside>
+      )}
+      <section
+        className={`metrics ${live ? "" : "stale"}`}
+        aria-label={t("overview")}
+      >
+        {metrics.map(([label, value, unit]) => (
+          <article className="metric" key={label}>
+            <span>{label}</span>
+            <strong>{value}</strong>
+            <small>{unit}</small>
+          </article>
+        ))}
+      </section>
+      {bms && (
+        <section className="panel">
+          <div className="section-heading">
+            <h2>
+              {t("cells")} <small>· {bms.cell_count}</small>
+            </h2>
+            <span
+              className={`badge ${bms.balancing_active && live ? "ok" : ""}`}
+            >
+              {bms.balancing_active ? t("balancing") : t("idle")}
+            </span>
+          </div>
+          <div className="cell-grid">
+            {bms.cells.map((cell) => (
+              <div
+                className={`cell ${cell.index === bms.min_cell_index ? "lowest" : ""} ${cell.index === bms.max_cell_index ? "highest" : ""}`}
+                key={cell.index}
+              >
+                <div className="cell-label">
+                  <span>#{cell.index.toString().padStart(2, "0")}</span>
+                  <small>
+                    {cell.index === bms.min_cell_index
+                      ? t("low")
+                      : cell.index === bms.max_cell_index
+                        ? t("high")
+                        : ""}
+                  </small>
+                </div>
+                <strong>
+                  {cell.voltage_v.toFixed(3)} <small>V</small>
+                </strong>
+                <div className="cell-bar">
+                  <i
+                    style={{
+                      width: `${Math.min(100, (cell.voltage_v / 4.5) * 100)}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="subtle">
+            {t("nominal")}: {bms.nominal_capacity_ah.toFixed(1)} Ah ·{" "}
+            {bms.cycle_capacity_ah.toFixed(1)} Ah total cycle capacity ·{" "}
+            {bms.balance_current_a.toFixed(3)} A balance current
+          </p>
+        </section>
+      )}
+    </>
+  );
+}
+
+export function Controls({
+  telemetry,
+  available,
+  i18n,
+  onBusy,
+  onState,
+  onMessage,
+}: {
+  telemetry: Telemetry | null;
+  available: boolean;
+  i18n: I18n;
+  onBusy: (busy: boolean) => void;
+  onState: (state: BmsState) => void;
+  onMessage: (message: string) => void;
+}) {
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(sessionStorage.getItem("jkbms_csrf")),
+  );
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState<
+    SwitchTarget | "login" | "logout" | null
+  >(null);
+  const t = i18n.t;
+  const busy = (value: typeof pending) => {
+    setPending(value);
+    onBusy(value !== null);
+  };
+  const login = async (event: FormEvent) => {
+    event.preventDefault();
+    busy("login");
+    try {
+      await api.login(password);
+      setAuthenticated(true);
+      setPassword("");
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : "Login failed");
+    } finally {
+      busy(null);
+    }
+  };
+  const toggle = async (target: SwitchTarget, enabled: boolean) => {
+    if (
+      !enabled &&
+      target !== "balancer" &&
+      !window.confirm(t("confirm", { target: t(target) }))
+    )
+      return;
+    busy(target);
+    try {
+      const result = await api.switch(target, enabled);
+      onState(result.snapshot);
+      onMessage(
+        t("success", {
+          target: t(target),
+          state: t(enabled ? "enabled" : "disabled"),
+        }),
+      );
+    } catch (error) {
+      if (error instanceof Error && "status" in error && error.status === 401)
+        setAuthenticated(false);
+      onMessage(error instanceof Error ? error.message : "Control failed");
+    } finally {
+      busy(null);
+    }
+  };
+  return (
+    <section className="panel" id="controls">
+      <div className="section-heading">
+        <h2>{t("controls")}</h2>
+        {authenticated && (
+          <button
+            className="quiet"
+            disabled={pending !== null}
+            onClick={async () => {
+              busy("logout");
+              try {
+                await api.logout();
+              } catch (error) {
+                onMessage(String(error));
+              } finally {
+                setAuthenticated(false);
+                busy(null);
+              }
+            }}
+          >
+            {t("logout")}
+          </button>
+        )}
+      </div>
+      {!authenticated && (
+        <form className="login" onSubmit={login}>
+          <p>{t("loginHint")}</p>
+          <label>
+            {t("password")}
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+              maxLength={72}
+            />
+          </label>
+          <button disabled={!!pending}>
+            {pending === "login" ? t("loading") : t("login")}
+          </button>
+        </form>
+      )}
+      <p className="subtle">{t("controlHint")}</p>
+      <div className="switches">
+        {(["charge", "discharge", "balancer"] as const).map((target) => {
+          const value = telemetry?.[`${target}_enabled`];
+          return (
+            <div className="switch-row" key={target}>
+              <div>
+                <strong>{t(target)}</strong>
+                <small>
+                  {pending === target
+                    ? t("verify")
+                    : value == null
+                      ? t("unknown")
+                      : t(value ? "enabled" : "disabled")}
+                </small>
+              </div>
+              <button
+                role="switch"
+                aria-label={t(target)}
+                aria-checked={value === true}
+                aria-busy={pending === target}
+                className={`toggle ${value ? "on" : ""}`}
+                disabled={
+                  !authenticated || !available || !!pending || value == null
+                }
+                onClick={() => void toggle(target, !value)}
+              >
+                {pending === target ? <i className="spinner" /> : <i />}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function History({ i18n }: { i18n: I18n }) {
+  const [range, setRange] = useState<HistoryRange | "custom">("24h");
+  const [request, setRequest] = useState<HistoryRequest>({ range: "24h" });
+  const [start, setStart] = useState(""),
+    [end, setEnd] = useState("");
+  const [samples, setSamples] = useState<HistorySample[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const t = i18n.t;
+  useEffect(() => {
+    const controller = new AbortController();
+    let running = false;
+    const load = async () => {
+      if (running) return;
+      running = true;
+      try {
+        const data = await api.history(request, controller.signal);
+        if (!controller.signal.aborted) {
+          setSamples(data.samples);
+          setError("");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted)
+          setError(
+            error instanceof Error ? error.message : "History unavailable",
+          );
+      } finally {
+        running = false;
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    };
+    setLoading(true);
+    setSamples([]);
+    void load();
+    const timer = setInterval(() => void load(), 30000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [request, refresh]);
+  const custom = (event: FormEvent) => {
+    event.preventDefault();
+    const a = new Date(start),
+      b = new Date(end),
+      span = b.getTime() - a.getTime();
+    if (!Number.isFinite(span) || span <= 0 || span > 30 * 86400000) {
+      setError(t("customError"));
+      return;
+    }
+    setRequest({ start: a.toISOString(), end: b.toISOString() });
+  };
+  return (
+    <section>
+      <div className="section-heading">
+        <h2>{t("history")}</h2>
+        <div className="history-actions">
+          <label>
+            {t("range")}
+            <select
+              value={range}
+              onChange={(event) => {
+                const next = event.target.value as typeof range;
+                setRange(next);
+                if (next !== "custom") setRequest({ range: next });
+              }}
+            >
+              {["1h", "6h", "24h", "7d", "30d", "custom"].map((value) => (
+                <option key={value} value={value}>
+                  {value === "custom" ? t("custom") : value}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            className="quiet"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            {t("refresh")}
+          </button>
+        </div>
+      </div>
+      {range === "custom" && (
+        <form className="custom-range" onSubmit={custom}>
+          <label>
+            {t("start")}
+            <input
+              type="datetime-local"
+              value={start}
+              onChange={(event) => setStart(event.target.value)}
+              required
+            />
+          </label>
+          <label>
+            {t("end")}
+            <input
+              type="datetime-local"
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
+              required
+            />
+          </label>
+          <button>{t("apply")}</button>
+        </form>
+      )}
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {loading ? (
+        <p>{t("loading")}</p>
+      ) : samples.length === 0 ? (
+        <div className="panel">{t("empty")}</div>
+      ) : (
+        <>
+          <Trend
+            title={`${t("soc")} (%)`}
+            samples={samples}
+            locale={i18n.locale}
+            series={[["soc_percent", "%", "#57d6b1"]]}
+          />
+          <Trend
+            title={`${t("voltage")} / ${t("current")}`}
+            samples={samples}
+            locale={i18n.locale}
+            series={[
+              ["pack_voltage_v", "V", "#57d6b1"],
+              ["pack_current_a", "A", "#7caaff"],
+            ]}
+          />
+          <Trend
+            title={t("minmax")}
+            samples={samples}
+            locale={i18n.locale}
+            series={[
+              ["min_cell_voltage_v", "V", "#7caaff"],
+              ["max_cell_voltage_v", "V", "#57d6b1"],
+              ["cell_delta_mv", "mV", "#edbc73"],
+            ]}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+function Trend({
+  title,
+  samples,
+  series,
+  locale,
+}: {
+  title: string;
+  samples: HistorySample[];
+  series: [keyof HistorySample, string, string][];
+  locale: string;
+}) {
+  const units = [...new Set(series.map(([, unit]) => unit))];
+  return (
+    <article className="panel">
+      <h3>{title}</h3>
+      <div className="chart">
+        <ResponsiveContainer width="100%" height="100%">
+          <LineChart data={samples} margin={{ right: 12, left: 0 }}>
+            <CartesianGrid stroke="#ffffff0c" />
+            <XAxis
+              dataKey="captured_at"
+              minTickGap={50}
+              tickFormatter={(value) =>
+                new Date(value as string).toLocaleString(locale, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              }
+            />
+            {units.map((unit, index) => (
+              <YAxis
+                key={unit}
+                yAxisId={unit}
+                orientation={index ? "right" : "left"}
+                domain={["auto", "auto"]}
+                unit={` ${unit}`}
+                width={65}
+              />
+            ))}
+            <Tooltip
+              contentStyle={{
+                background: "#182a30",
+                border: "1px solid #345057",
+                borderRadius: 8,
+              }}
+              labelFormatter={(value) =>
+                new Date(value as string).toLocaleString(locale)
+              }
+            />
+            <Legend />
+            {series.map(([key, unit, color]) => (
+              <Line
+                key={key}
+                name={`${key.replaceAll("_", " ")} (${unit})`}
+                yAxisId={unit}
+                dataKey={key}
+                stroke={color}
+                dot={false}
+                isAnimationActive={false}
+                strokeWidth={2}
+                connectNulls={false}
+              />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </article>
+  );
+}

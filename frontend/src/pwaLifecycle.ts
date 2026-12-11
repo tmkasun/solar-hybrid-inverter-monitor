@@ -1,13 +1,17 @@
 export const updateCheckInterval = 60 * 60 * 1000;
 
 /** Discover waiting workers even after a deferred update or another tab's check. */
-export function startUpdateChecks(registration: ServiceWorkerRegistration, onWaiting: () => void): () => void {
+export function startUpdateChecks(
+  registration: ServiceWorkerRegistration,
+  onWaiting: () => void,
+): () => void {
   let stopped = false;
   let checking = false;
   const observedWorkers = new Set<ServiceWorker>();
   const reportWaiting = () => {
     // A first installation has no controller and must not show an update prompt.
-    if (!stopped && registration.waiting && navigator.serviceWorker.controller) onWaiting();
+    if (!stopped && registration.waiting && navigator.serviceWorker.controller)
+      onWaiting();
   };
   const watchInstalling = () => {
     const worker = registration.installing;
@@ -19,7 +23,14 @@ export function startUpdateChecks(registration: ServiceWorkerRegistration, onWai
   };
   const check = async () => {
     reportWaiting();
-    if (stopped || checking || !navigator.onLine || document.visibilityState === "hidden" || registration.installing) return;
+    if (
+      stopped ||
+      checking ||
+      !navigator.onLine ||
+      document.visibilityState === "hidden" ||
+      registration.installing
+    )
+      return;
     checking = true;
     try {
       await registration.update();
@@ -42,6 +53,8 @@ export function startUpdateChecks(registration: ServiceWorkerRegistration, onWai
     registration.removeEventListener("updatefound", watchInstalling);
     document.removeEventListener("visibilitychange", check);
     window.removeEventListener("online", check);
-    observedWorkers.forEach(worker => worker.removeEventListener("statechange", reportWaiting));
+    observedWorkers.forEach((worker) =>
+      worker.removeEventListener("statechange", reportWaiting),
+    );
   };
 }

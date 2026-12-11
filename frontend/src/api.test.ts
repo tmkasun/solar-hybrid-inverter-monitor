@@ -1,27 +1,53 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "./api";
-import { languageStorageKey } from "./i18n";
+import { api, ApiError } from "./api";
 
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
-describe("PWA API boundaries", () => {
-  it("blocks inverter and BMS writes before sending requests while offline", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    await expect(api.change("output_source_priority", "sbu")).rejects.toThrow("need a connection");
-    await expect(api.changeBmsSetting("charging", true)).rejects.toThrow("need a connection");
-    expect(fetch).not.toHaveBeenCalled();
-    localStorage.setItem(languageStorageKey, "si");
-    await expect(api.change("output_source_priority", "sbu")).rejects.toThrow("සම්බන්ධතාවයක් අවශ්‍යයි");
+afterEach(() => vi.unstubAllGlobals());
+describe("BMS API", () => {
+  it("sends auth/CSRF and preserves the strict switch request", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ csrf_token: "token" }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetcher);
+    await api.login("password");
+    await api.switch("balancer", false);
+    expect(fetcher.mock.calls[1][0]).toBe("/api/bms/switch");
+    expect(fetcher.mock.calls[1][1].headers["X-CSRF-Token"]).toBe("token");
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({
+      target: "balancer",
+      state: false,
+    });
   });
-  it("bypasses the browser HTTP cache for live data and online device writes", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
-    const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
-    vi.stubGlobal("fetch", fetch);
-    await api.status();
-    await api.change("output_source_priority", "sbu");
-    expect(fetch).toHaveBeenNthCalledWith(1, "/api/status", expect.objectContaining({ cache: "no-store", credentials: "same-origin" }));
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/settings/output_source_priority", expect.objectContaining({ method: "POST", cache: "no-store" }));
+  it("exposes structured verification failures", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: { message: "State did not match" } }),
+        }),
+    );
+    await expect(api.switch("charge", true)).rejects.toEqual(
+      new ApiError(409, "State did not match"),
+    );
+  });
+  it("requests history presets and custom time ranges", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => ({ samples: [] }) });
+    vi.stubGlobal("fetch", fetcher);
+    await api.history({ range: "7d" });
+    expect(fetcher.mock.calls[0][0]).toBe("/api/bms/history?range=7d");
+    await api.history({
+      start: "2026-12-01T00:00:00Z",
+      end: "2026-12-02T00:00:00Z",
+    });
+    expect(fetcher.mock.calls[1][0]).toContain("start=2026-12-01");
   });
 });

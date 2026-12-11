@@ -1,0 +1,13 @@
+user bridge
+topic write jkbms/bridge/status
+topic write jkbms/bms/status
+topic write jkbms/bms/telemetry
+topic write jkbms/bms/ack
+topic read jkbms/bms/cmd
+
+user backend
+topic read jkbms/bridge/status
+topic read jkbms/bms/status
+topic read jkbms/bms/telemetry
+topic read jkbms/bms/ack
+topic write jkbms/bms/cmd

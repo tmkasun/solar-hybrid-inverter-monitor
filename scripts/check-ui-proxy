@@ -20,7 +20,7 @@ echo "API_UPSTREAM=${API_UPSTREAM:-<unset>}"
 
 echo
 echo "-- rendered nginx upstream --"
-sed -n '/sako_api_upstream/p;/location \/api\//,/^  }/p' /etc/nginx/conf.d/default.conf
+sed -n '/bms_api_upstream/p;/location \/api\//,/^  }/p' /etc/nginx/conf.d/default.conf
 
 upstream_host="${API_UPSTREAM%:*}"
 

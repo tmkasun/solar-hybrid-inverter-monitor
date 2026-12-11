@@ -10,3 +10,43 @@ frontend/*.js
 frontend/*.d.ts
 frontend/*.tsbuildinfo
 .venv/
+.pio/
+.vscode/
+jkbms-esp32/include/config.h
+mosquitto/passwords
+.env.ui
+
+# Local environment files; keep shareable templates.
+.env.*
+*.env
+*.env.*
+!.env.example
+!.env.*.example
+!*.env.example
+
+# Credentials and private keys.
+.aws/
+.ssh/
+secrets/
+credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+.netrc
+.npmrc
+.pypirc
+mosquitto/passwords.*
+
+# Runtime data, logs, and local backups may contain private telemetry.
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+backups/
+*.bak

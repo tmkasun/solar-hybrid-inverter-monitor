@@ -1,2 +1,1 @@
-"""Sako inverter monitor API."""
-
+"""JK BMS MQTT monitoring and control API."""

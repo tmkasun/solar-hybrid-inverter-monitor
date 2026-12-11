@@ -1,4 +1,4 @@
-map $http_x_forwarded_proto $sako_forwarded_proto {
+map $http_x_forwarded_proto $bms_forwarded_proto {
   default $http_x_forwarded_proto;
   "" $scheme;
 }
@@ -10,22 +10,17 @@ server {
   index index.html;
   client_max_body_size 32k;
   resolver 127.0.0.11 ipv6=off valid=30s;
-  set $sako_api_upstream http://${API_UPSTREAM};
+  set $bms_api_upstream http://${API_UPSTREAM};
   location /api/ {
-    proxy_pass $sako_api_upstream;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 60s;
+    proxy_pass $bms_api_upstream;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $sako_forwarded_proto;
-  }
-  location /ws {
-    proxy_pass $sako_api_upstream;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-Proto $sako_forwarded_proto;
+    proxy_set_header X-Forwarded-Proto $bms_forwarded_proto;
   }
   location = /sw.js {
     default_type application/javascript;

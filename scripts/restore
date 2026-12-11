@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+root_dir=$(cd "$(dirname "$0")/.." && pwd)
 backup=${1:?Usage: scripts/restore /path/to/backup.sqlite3}
 test -f "$backup"
-container=$(docker compose ps -q api)
-docker cp "$backup" "$container:/tmp/restore.sqlite3"
-docker compose exec -T api python -c "import sqlite3; src=sqlite3.connect('/tmp/restore.sqlite3'); dst=sqlite3.connect('/data/sako.db'); src.backup(dst); dst.close(); src.close()"
-echo "Restored. Restart the API: docker compose restart api"
+backup=$(realpath "$backup")
+# Stop the writer before opening the database from a one-off service container.
+docker compose -f "$root_dir/docker-compose.yml" stop api
+docker compose -f "$root_dir/docker-compose.yml" run --rm --no-deps \
+  -v "$backup:/tmp/restore.sqlite3:ro" api python -c "import sqlite3; src=sqlite3.connect('file:/tmp/restore.sqlite3?mode=ro', uri=True); dst=sqlite3.connect('/data/jkbms.db'); src.backup(dst); dst.close(); src.close()"
+docker compose -f "$root_dir/docker-compose.yml" up -d api
+echo "Restored database and restarted the API."

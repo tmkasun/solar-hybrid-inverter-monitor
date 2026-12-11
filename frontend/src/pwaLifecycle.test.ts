@@ -8,12 +8,20 @@ function registration() {
     waiting: null as ServiceWorker | null,
     installing: null as ServiceWorker | null,
     update: vi.fn().mockResolvedValue(undefined),
-  }) as unknown as ServiceWorkerRegistration & { update: ReturnType<typeof vi.fn> };
+  }) as unknown as ServiceWorkerRegistration & {
+    update: ReturnType<typeof vi.fn>;
+  };
 }
-async function flush() { await Promise.resolve(); await Promise.resolve(); }
+async function flush() {
+  await Promise.resolve();
+  await Promise.resolve();
+}
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.stubGlobal("navigator", { onLine: true, serviceWorker: { controller: {} } });
+  vi.stubGlobal("navigator", {
+    onLine: true,
+    serviceWorker: { controller: {} },
+  });
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
 });
 afterEach(() => {
@@ -44,7 +52,11 @@ describe("service worker update discovery", () => {
   it("prevents overlapping checks and skips hidden, offline, and installing states", async () => {
     const reg = registration();
     let finish!: () => void;
-    reg.update.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
+    reg.update.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
     cleanup = startUpdateChecks(reg, vi.fn());
     window.dispatchEvent(new Event("online"));
     document.dispatchEvent(new Event("visibilitychange"));

@@ -21,11 +21,17 @@ vi.mock("virtual:pwa-register/react", async () => {
       sw.options ||= options;
       const state = useState(false);
       sw.refresh = state[1];
-      return { needRefresh: state, offlineReady: [false, vi.fn()], updateServiceWorker: sw.update };
+      return {
+        needRefresh: state,
+        offlineReady: [false, vi.fn()],
+        updateServiceWorker: sw.update,
+      };
     },
   };
 });
-(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+  globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | undefined;
 let container: HTMLDivElement;
 let latest: PwaState;
@@ -33,13 +39,26 @@ function Harness({ busy = false }: { busy?: boolean }) {
   const pwa = usePwa(busy);
   latest = pwa;
   const i18n = createI18n("en");
-  return <><PwaActions pwa={pwa} i18n={i18n} /><PwaNotices pwa={pwa} i18n={i18n} /></>;
+  return (
+    <>
+      <PwaActions pwa={pwa} i18n={i18n} />
+      <PwaNotices pwa={pwa} i18n={i18n} />
+    </>
+  );
 }
 async function render(busy = false) {
-  if (!root) { container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); }
+  if (!root) {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
   await act(async () => root!.render(<Harness busy={busy} />));
 }
-function button(text: string) { return Array.from(container.querySelectorAll("button")).find(node => node.textContent === text); }
+function button(text: string) {
+  return Array.from(container.querySelectorAll("button")).find(
+    (node) => node.textContent === text,
+  );
+}
 async function click(text: string) {
   const target = button(text);
   expect(target, `Missing button: ${text}`).toBeDefined();
@@ -56,7 +75,14 @@ beforeEach(() => {
   sw.refresh = undefined;
   sw.update.mockReset().mockResolvedValue(undefined);
   vi.stubGlobal("isSecureContext", true);
-  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
 });
 afterEach(async () => {
@@ -90,16 +116,27 @@ describe("PWA installation", () => {
     expect(button("Install app")).toBeUndefined();
   });
   it("hides install actions in standalone mode", async () => {
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
     await render();
     await act(async () => window.dispatchEvent(installEvent().event));
     expect(button("Install app")).toBeUndefined();
   });
   it("provides dismissible iOS home-screen instructions", async () => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone) Safari/605.1.15");
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (iPhone) Safari/605.1.15",
+    );
     await render();
     await click("Install app");
-    expect(container.querySelector('[role="note"]')?.textContent).toContain("Add to Home Screen");
+    expect(container.querySelector('[role="note"]')?.textContent).toContain(
+      "Add to Home Screen",
+    );
     await click("Close");
     expect(container.querySelector('[role="note"]')).toBeNull();
   });
@@ -115,7 +152,9 @@ describe("PWA installation", () => {
     prompt.mockRejectedValue(new Error("Browser refused"));
     await act(async () => window.dispatchEvent(event));
     await click("Install app");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Installation could not start");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Installation could not start",
+    );
   });
 });
 
@@ -150,7 +189,9 @@ describe("PWA updates and offline notices", () => {
     await act(async () => sw.refresh!(true));
     sw.update.mockRejectedValueOnce(new Error("Activation failed"));
     await click("Update now");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be applied");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "could not be applied",
+    );
     expect(button("Update now")?.disabled).toBe(false);
     await click("Update now");
     expect(sw.update).toHaveBeenCalledTimes(2);
@@ -178,9 +219,13 @@ describe("PWA updates and offline notices", () => {
   });
   it("provides every PWA message in all supported languages", () => {
     for (const language of ["en", "si", "ta"] as const) {
-      for (const key of Object.keys(pwaTranslations.en) as Array<keyof typeof pwaTranslations.en>) {
+      for (const key of Object.keys(pwaTranslations.en) as Array<
+        keyof typeof pwaTranslations.en
+      >) {
         expect(pwaTranslations[language][key]).toBeTruthy();
-        expect(createI18n(language).t(key)).toBe(pwaTranslations[language][key]);
+        expect(createI18n(language).t(key)).toBe(
+          pwaTranslations[language][key],
+        );
       }
     }
   });

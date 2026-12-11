@@ -6,7 +6,7 @@ services:
     build: ./frontend
     restart: unless-stopped
     environment:
-      API_UPSTREAM: ${PI_API_UPSTREAM:?Set PI_API_UPSTREAM in .env.ui, for example 192.168.1.50:8000}
+      API_UPSTREAM: ${BMS_API_UPSTREAM:?Set BMS_API_UPSTREAM in .env.ui, for example 192.168.1.50:8000}
     labels:
       - traefik.enable=true
       - traefik.docker.network=${TRAEFIK_NETWORK:-proxy}

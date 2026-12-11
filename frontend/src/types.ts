@@ -1,81 +1,65 @@
-export type StatusFlag = { position: number; key: string; label: string; description: string; active: boolean };
-export type StatusValues = Record<string, number | string | null> & { status_flags?: StatusFlag[] };
-export type HistoryValue = number | string | null | StatusFlag[];
-export type HistorySample = Record<string, HistoryValue> & { captured_at: string; status_flags?: StatusFlag[] };
-export type BmsCell = { index: number; voltage: number; resistance_mohm?: number | null; wire_resistance_mohm?: number | null };
-export type BmsStatus = {
-  enabled: boolean;
-  connected: boolean;
-  source: string;
-  address?: string | null;
-  name?: string | null;
-  protocol?: string | null;
-  captured_at?: string | null;
-  error?: string | null;
-  stale?: boolean;
-  last_error?: string | null;
-  last_error_at?: string | null;
-  cell_count?: number | null;
-  cells: BmsCell[];
-  min_cell_voltage?: number | null;
-  max_cell_voltage?: number | null;
-  delta_cell_voltage?: number | null;
-  voltage?: number | null;
-  current_a?: number | null;
-  power_w?: number | null;
-  capacity_percent?: number | null;
-  remaining_capacity_ah?: number | null;
-  nominal_capacity_ah?: number | null;
-  cycle_count?: number | null;
-  cycle_capacity_ah?: number | null;
-  balance_current_a?: number | null;
-  battery_t1_c?: number | null;
-  battery_t2_c?: number | null;
-  mos_temperature_c?: number | null;
-  raw_summary?: Record<string, unknown>;
-};
-export type InverterAlarm = { position: number | null; key: string; label: string; severity: "fault" | "warning" };
-export type InverterAlarms = { available: boolean; severity: "ok" | "warning" | "fault" | "unknown"; active: InverterAlarm[]; error: string | null; captured_at: string | null; mapping?: "pi30_standard" | null; last_confirmed_active?: InverterAlarm[]; last_confirmed_at?: string | null };
-export type AlarmEvent = { id: number; captured_at: string; kind: "initial" | "changed" | "unavailable" | "restored"; connected: boolean; mode: string | null; warnings: string | null; protocol_id: string | null; alarms: InverterAlarms; error: string | null; raised: string[]; cleared: string[]; cleared_alarms: InverterAlarm[]; severity_changed: string[] };
-export type AlarmHistoryResponse = { events: AlarmEvent[]; next_before_id: number | null };
-export type Status = { connected: boolean; mode: string | null; warnings: string | null; captured_at: string | null; error: string | null; status: StatusValues; bms?: BmsStatus | null; alarms?: InverterAlarms };
-export type Choice = { value: string; label: string; command: string };
-export type Capability = { key: string; label: string; warning: string; choices: Choice[] };
-export type CapabilitiesResponse = { capabilities: Capability[]; diagnostics?: Record<string, unknown> };
-export type DiagnosticsResponse = { diagnostics: Record<string, unknown>; latest?: Status; bms?: BmsStatus | null };
-export type BmsSettingKind = "number" | "switch";
-export type BmsSettingCategory = "electrical" | "temperature" | "balancing" | "system" | "switches";
-export type BmsSettingSpec = {
-  key: string;
-  label: string;
-  category: BmsSettingCategory;
-  kind: BmsSettingKind;
-  unit: string;
-  min?: number | null;
-  max?: number | null;
-  step?: number | null;
-  verified: boolean;
-  writable: boolean;
-  voltage_scope?: "cell" | "delta" | null;
-  cell_count?: number | null;
-  note?: string | null;
-};
-export type BmsSettingsResponse = {
-  supported: boolean;
-  settings: BmsSettingSpec[];
-  values: Record<string, number | boolean | null>;
-  protocol: string;
-  cell_count: number;
+export type SwitchTarget = "charge" | "discharge" | "balancer";
+export type Telemetry = {
   captured_at: string;
-  error?: string | null;
+  protocol: "JK02_24S";
+  cells: { index: number; voltage_mv: number; voltage_v: number }[];
+  cell_count: number;
+  min_cell_voltage_v: number;
+  min_cell_index: number;
+  max_cell_voltage_v: number;
+  max_cell_index: number;
+  cell_delta_mv: number;
+  pack_voltage_v: number;
+  pack_current_a: number;
+  pack_power_w: number;
+  soc_percent: number;
+  remaining_capacity_ah: number;
+  nominal_capacity_ah: number;
+  cycle_count: number;
+  cycle_capacity_ah: number;
+  mos_temperature_c: number | null;
+  battery_t1_c: number | null;
+  battery_t2_c: number | null;
+  charge_enabled: boolean;
+  discharge_enabled: boolean;
+  balancer_enabled: boolean | null;
+  balancing_active: boolean;
+  balance_current_a: number;
+  alarm_bitmask: number;
+  alarms: { bit: number; label: string }[];
 };
-export type BmsSettingWriteResponse = {
-  ok: boolean;
-  key: string;
-  old_value: number | boolean | null;
-  new_value: number | boolean;
-  verified_value: number | boolean | null;
-  register: number;
-  payload: string;
-  settings: BmsSettingsResponse;
+export type BmsState = {
+  revision: number;
+  stale_after_seconds: number;
+  mqtt_connected: boolean;
+  bridge_online: boolean;
+  bms_connected: boolean;
+  telemetry_stale: boolean;
+  error: string | null;
+  telemetry: Telemetry | null;
+};
+export type HistorySample = Pick<
+  Telemetry,
+  | "captured_at"
+  | "pack_voltage_v"
+  | "pack_current_a"
+  | "pack_power_w"
+  | "soc_percent"
+  | "min_cell_voltage_v"
+  | "max_cell_voltage_v"
+  | "cell_delta_mv"
+  | "mos_temperature_c"
+  | "battery_t1_c"
+  | "battery_t2_c"
+>;
+export type HistoryRange = "1h" | "6h" | "24h" | "7d" | "30d";
+export type HistoryRequest =
+  | { range: HistoryRange }
+  | { start: string; end: string };
+export type SwitchResult = {
+  ok: true;
+  target: SwitchTarget;
+  state: boolean;
+  verified_by: string;
+  snapshot: BmsState;
 };
