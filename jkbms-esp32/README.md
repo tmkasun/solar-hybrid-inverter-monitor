@@ -103,6 +103,7 @@ Edit `include/config.h` before uploading:
 | Define | Meaning |
 | --- | --- |
 | `WIFI_SSID`, `WIFI_PASSWORD` | Wi-Fi network credentials |
+| `OTA_PASSWORD` | Private password for Wi-Fi firmware updates; empty or undefined disables OTA |
 | `MQTT_HOST` | Home server LAN IP or hostname reachable from the ESP32 |
 | `MQTT_PORT` | Broker TCP port, normally `1883` |
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker bridge account; supplied ACL username is `bridge` |
@@ -148,6 +149,38 @@ PLATFORMIO_CORE_DIR=/tmp/jkbms-platformio pio run -d jkbms-esp32 -e magicbit
 ```
 
 That cache may require downloading the platform, toolchain, and libraries.
+
+## Update over Wi-Fi (OTA)
+
+Set a private `OTA_PASSWORD` in `include/config.h`, then upload once over USB
+using the `magicbit` environment. The existing `min_spiffs.csv` partition table
+has two firmware slots for OTA; each image must fit in a 1,966,080-byte slot.
+
+After Wi-Fi connects, the serial monitor prints `OTA ready` with the device's
+IP address and hostname (`jkbms-bridge-<MAC>.local`). The OLED also shows its IP
+on the Wi-Fi screen. From this firmware folder, use that IP for future uploads:
+
+```sh
+export OTA_HOST='192.168.0.123' # Replace with the ESP32 IP.
+export OTA_PASSWORD='your-private-ota-password' # Same value as config.h.
+pio run -e magicbit-ota -t upload
+unset OTA_PASSWORD
+```
+
+Use `-d jkbms-esp32` as well when running from the repository root. If needed,
+set `PLATFORMIO_CORE_DIR=/tmp/jkbms-platformio` as with USB builds. The OTA image
+is produced in `.pio/build/magicbit-ota/firmware.bin`. The default environment
+remains `magicbit` for USB uploads and normal builds.
+
+Keep the computer and ESP32 on a trusted LAN with connectivity in both
+directions: ArduinoOTA listens on UDP 3232 and connects back to the uploader's
+TCP port. Password authentication does not encrypt the firmware transfer.
+Close the serial monitor before uploading and leave the USB serial port closed
+during the transfer; opening it can toggle the board's reset lines.
+An update temporarily pauses normal loop processing and new BMS commands;
+success reboots the ESP32, while failed transfers resume normal operation.
+OTA starts again after Wi-Fi reconnects. Keep the configured Wi-Fi credentials
+and OTA password in every future image. USB upload remains available for recovery.
 Confirm the build reports Arduino 2.0.17 and the pinned library versions before
 uploading. Monitor for at least five minutes: there should be no Bluetooth init
 abort, watchdog warning, or reboot. Verify BLE and MQTT connect and telemetry

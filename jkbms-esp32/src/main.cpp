@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <ArduinoOTA.h>
 #include <AsyncMqttClient.h>
 #include <NimBLEDevice.h>
 #include <esp_wifi.h>
@@ -15,6 +16,9 @@
 #else
 // Builds without secrets are permitted for CI; configure before flashing.
 #include "config.h.example"
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
 #endif
 
 namespace {
@@ -33,6 +37,46 @@ LocalStatus::Current currentReading;
 struct Frame { uint32_t bleGeneration, mqttGeneration; uint16_t length; uint8_t bytes[300]; };
 struct Command { uint32_t bleGeneration, mqttGeneration, at; uint8_t bytes[20]; };
 char mqttId[40];
+std::atomic<bool> otaUpdating{false};
+
+void setupOta() {
+  if (!OTA_PASSWORD[0]) {
+    Serial.println("OTA disabled: configure OTA_PASSWORD");
+    return;
+  }
+  ArduinoOTA.setHostname(mqttId);
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    otaUpdating = true;
+    // ArduinoOTA.handle() blocks during transfer, including network waits.
+    // Keep the BLE worker watched while temporarily unwatching this task.
+    ESP_ERROR_CHECK(esp_task_wdt_delete(nullptr));
+    Serial.println("OTA update started");
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("OTA complete; rebooting"); });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("OTA error: %u\n", static_cast<unsigned>(error));
+  });
+}
+
+void handleOta() {
+  if (!OTA_PASSWORD[0]) return;
+  static bool started = false;
+  if (WiFi.status() != WL_CONNECTED) {
+    if (started) ArduinoOTA.end();
+    started = false;
+    return;
+  }
+  if (!started) {
+    ArduinoOTA.begin();
+    started = true;
+    Serial.printf("OTA ready: %s.local (%s), port 3232\n", mqttId,
+                  WiFi.localIP().toString().c_str());
+  }
+  ArduinoOTA.handle();
+  // A successful upload reboots inside handle(); failures resume normal work.
+  if (otaUpdating.exchange(false)) ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
+}
 
 void connectionSound(LocalStatus::Sound sound) {
   if (xQueueSend(sounds, &sound, 0) != pdTRUE) Serial.println("Sound queue full; dropping sound");
@@ -151,6 +195,10 @@ void bleWorker(void*) {
   uint32_t retryAt = 0, backoff = 1000;
   for (;;) {
     esp_task_wdt_reset();
+    if (otaUpdating) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
     if (!bleReady && static_cast<int32_t>(millis() - retryAt) >= 0) {
       if (connectBms()) backoff = 1000;
       else {
@@ -189,6 +237,7 @@ void setup() {
   configASSERT(frames && commands && startupAcks && sounds);
   statusUi.begin();
   snprintf(mqttId, sizeof(mqttId), "jkbms-bridge-%012llx", ESP.getEfuseMac());
+  setupOta();
   mqtt.setClientId(mqttId);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCredentials(MQTT_USERNAME, MQTT_PASSWORD);
@@ -209,7 +258,7 @@ void setup() {
                     size_t length, size_t index, size_t total) {
     static Command command{};
     static size_t received = 0;
-    if (strcmp(topic, "jkbms/bms/cmd") || properties.retain || total != 20 || !bleReady || !mqttReady) return;
+    if (strcmp(topic, "jkbms/bms/cmd") || properties.retain || total != 20 || !bleReady || !mqttReady || otaUpdating) return;
     if (index == 0) {
       command = Command{};
       command.bleGeneration = bleEpoch;
@@ -246,6 +295,7 @@ void setup() {
 
 void loop() {
   esp_task_wdt_reset();
+  handleOta();
   LocalStatus::Current current;
   portENTER_CRITICAL(&currentMux);
   current = currentReading;
