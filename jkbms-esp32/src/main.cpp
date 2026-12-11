@@ -300,7 +300,9 @@ void loop() {
   portENTER_CRITICAL(&currentMux);
   current = currentReading;
   portEXIT_CRITICAL(&currentMux);
-  statusUi.tick(millis(), sounds, wifiReady, wifiEverConnected, bleReady, current, bleEpoch);
+  const StatusUi::MqttInfo mqttInfo{mqttReady.load(), mqttConnecting.load(),
+                                    MQTT_HOST, MQTT_PORT, mqttId};
+  statusUi.tick(millis(), sounds, wifiReady, wifiEverConnected, bleReady, current, bleEpoch, mqttInfo);
   static uint32_t wifiRetry = 0, mqttRetry = 0, mqttBackoff = 1000, connectingAt = 0;
   if (WiFi.status() != WL_CONNECTED) {
     if (static_cast<int32_t>(millis() - wifiRetry) >= 0) {

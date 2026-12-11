@@ -77,13 +77,15 @@ class Startup {
 class Carousel {
   uint32_t since_ = 0;
  public:
+  static constexpr uint8_t pageCount = 3;
   uint8_t page = 0;
   bool sliding = false;
   void begin(uint32_t now) { since_ = now; page = 0; sliding = false; }
+  uint8_t nextPage() const { return uint8_t((page + 1) % pageCount); }
   void tick(uint32_t now) {
     if (!sliding && uint32_t(now - since_) >= 4000) { sliding = true; since_ = now; }
     else if (sliding && uint32_t(now - since_) >= 300) {
-      page ^= 1; sliding = false; since_ = now;
+      page = nextPage(); sliding = false; since_ = now;
     }
   }
   int offset(uint32_t now) const {

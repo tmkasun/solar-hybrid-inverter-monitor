@@ -110,7 +110,7 @@ requests after readiness, when Python owns commands and verified controls.
 `include/StatusUi.h` drives a 128×64 SSD1306 at `0x3C` (SDA 21/SCL 22) and GPIO 25
 buzzer using Arduino 2.x LEDC channel APIs. The physical OLED's upper half is
 damaged: render pages into a 128×32 canvas at y=32, including during slides,
-and leave rows 0–31 blank. Wi-Fi and BMS pages each hold four
+and leave rows 0–31 blank. Wi-Fi, BMS, and MQTT pages each hold four
 seconds then slide horizontally for 300 ms. Main-loop scheduling owns rendering
 and nonblocking melodies. Connection events enqueue sounds once per transition
 in a bounded 16-entry queue; initial disconnected states and MQTT events are silent.

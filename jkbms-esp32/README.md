@@ -45,6 +45,8 @@ seconds with a 300 ms slide to the left:
   in amperes to two decimal places. Before telemetry arrives it shows
   “Waiting for data”; after ten seconds without valid telemetry, “Current stale”.
   Disconnecting the BMS clears the reading.
+- **MQTT:** connection status (`Connected`, `Waiting Wi-Fi`, `Connecting...`, or
+  `Disconnected`), broker `host:port`, and bridge client ID suffix.
 
 The local current decoder uses the existing **JK02_24S** layout: signed
 little-endian milliamperes at byte offset 126, positive for charging. It runs

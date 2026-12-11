@@ -4,9 +4,25 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
+#include <stdio.h>
 #include "LocalStatus.h"
 
 class StatusUi {
+ public:
+  struct MqttInfo {
+    bool ready;
+    bool connecting;
+    const char* host;
+    uint16_t port;
+    const char* clientId;
+    MqttInfo(bool isReady = false, bool isConnecting = false,
+             const char* brokerHost = "", uint16_t brokerPort = 0,
+             const char* mqttClientId = "")
+        : ready(isReady), connecting(isConnecting), host(brokerHost),
+          port(brokerPort), clientId(mqttClientId) {}
+  };
+
+ private:
   // The upper half of this board's OLED is damaged. Clip every page to the
   // usable lower half, including while sliding between pages.
   static constexpr int16_t contentTop = 32;
@@ -20,14 +36,15 @@ class StatusUi {
   static constexpr uint8_t buzzerChannel = 0;
 
   void drawPage(uint8_t page, int x, bool wifi, bool wifiWasConnected,
-                bool bms, const LocalStatus::Current& current, uint32_t epoch, uint32_t now) {
+                bool bms, const LocalStatus::Current& current, uint32_t epoch,
+                const MqttInfo& mqtt, uint32_t now) {
     canvas_.fillScreen(0);
     canvas_.setTextColor(1);
     canvas_.setTextWrap(false);
     canvas_.setTextSize(1);
     canvas_.setCursor(0, 0);
-    canvas_.print(page == 0 ? "Wi-Fi: " : "BMS: ");
     if (page == 0) {
+      canvas_.print("Wi-Fi: ");
       canvas_.print(wifi ? "Connected" : wifiWasConnected ? "Disconnected" : "Connecting...");
       if (wifi) {
         canvas_.setCursor(0, 12);
@@ -35,7 +52,8 @@ class StatusUi {
         canvas_.setCursor(0, 24);
         canvas_.print(WiFi.localIP());
       }
-    } else {
+    } else if (page == 1) {
+      canvas_.print("BMS: ");
       canvas_.print(bms ? "Connected" : "Disconnected");
       canvas_.setCursor(0, 8);
       if (bms && current.fresh(now, epoch)) {
@@ -50,6 +68,26 @@ class StatusUi {
         canvas_.setCursor(0, 16);
         canvas_.print(current.valid && current.generation == epoch ? "Current stale" : "Waiting for data");
       }
+    } else {
+      canvas_.print("MQTT: ");
+      canvas_.print(mqtt.ready ? "Connected"
+                   : !wifi ? "Waiting Wi-Fi"
+                   : mqtt.connecting ? "Connecting..."
+                   : "Disconnected");
+      char line[22];
+      const char* host = mqtt.host ? mqtt.host : "";
+      canvas_.setCursor(0, 12);
+      snprintf(line, sizeof(line), "%s:%u", host, static_cast<unsigned>(mqtt.port));
+      canvas_.print(line);
+      const char* id = mqtt.clientId ? mqtt.clientId : "";
+      static const char prefix[] = "jkbms-bridge-";
+      const size_t prefixLen = sizeof(prefix) - 1;
+      const char* suffix = (strncmp(id, prefix, prefixLen) == 0 && id[prefixLen] != '\0')
+                               ? id + prefixLen
+                               : id;
+      canvas_.setCursor(0, 24);
+      snprintf(line, sizeof(line), "ID: %s", suffix);
+      canvas_.print(line);
     }
     display_.drawBitmap(x, contentTop, canvas_.getBuffer(), 128, contentHeight, SSD1306_WHITE, SSD1306_BLACK);
   }
@@ -71,7 +109,8 @@ class StatusUi {
   }
 
   void tick(uint32_t now, QueueHandle_t sounds, bool wifi, bool wifiWasConnected,
-            bool bms, const LocalStatus::Current& current, uint32_t epoch) {
+            bool bms, const LocalStatus::Current& current, uint32_t epoch,
+            const MqttInfo& mqtt) {
     if (!melody_.active) {
       LocalStatus::Sound sound;
       if (xQueueReceive(sounds, &sound, 0) == pdTRUE) melody_.start(sound, now);
@@ -87,9 +126,9 @@ class StatusUi {
     drawnAt_ = now;
     display_.clearDisplay();
     const int offset = carousel_.offset(now);
-    drawPage(carousel_.page, -offset, wifi, wifiWasConnected, bms, current, epoch, now);
+    drawPage(carousel_.page, -offset, wifi, wifiWasConnected, bms, current, epoch, mqtt, now);
     if (carousel_.sliding) {
-      drawPage(carousel_.page ^ 1, 128 - offset, wifi, wifiWasConnected, bms, current, epoch, now);
+      drawPage(carousel_.nextPage(), 128 - offset, wifi, wifiWasConnected, bms, current, epoch, mqtt, now);
     }
     display_.display();
   }

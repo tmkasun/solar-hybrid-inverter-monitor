@@ -101,8 +101,11 @@ int main() {
   carousel.tick(start + 4150); assert(carousel.offset(start + 4150) == 64);
   carousel.tick(start + 4300); assert(carousel.page == 1 && !carousel.sliding);
   carousel.tick(start + 8299); assert(!carousel.sliding);
-  carousel.tick(start + 8300); assert(carousel.sliding);
-  carousel.tick(start + 8600); assert(carousel.page == 0 && !carousel.sliding);
+  carousel.tick(start + 8300); assert(carousel.sliding && carousel.nextPage() == 2);
+  carousel.tick(start + 8600); assert(carousel.page == 2 && !carousel.sliding);
+  carousel.tick(start + 12599); assert(!carousel.sliding);
+  carousel.tick(start + 12600); assert(carousel.sliding && carousel.nextPage() == 0);
+  carousel.tick(start + 12900); assert(carousel.page == 0 && !carousel.sliding);
 
   for (auto sound : {LocalStatus::Sound::WifiUp, LocalStatus::Sound::WifiDown,
                      LocalStatus::Sound::BmsUp, LocalStatus::Sound::BmsDown}) {
