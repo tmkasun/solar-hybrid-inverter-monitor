@@ -40,7 +40,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   state: () => request<BmsState>("/api/bms/state"),
   history: (range: HistoryRequest, signal?: AbortSignal) =>
-    request<{ samples: HistorySample[] }>(
+    request<{ start: string; end: string; samples: HistorySample[] }>(
       `/api/bms/history?${new URLSearchParams(range)}`,
       { signal },
     ),

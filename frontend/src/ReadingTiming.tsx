@@ -31,15 +31,15 @@ export function relativeTime(milliseconds: number, locale: string) {
   const [unit, divisor]: [Intl.RelativeTimeFormatUnit, number] =
     seconds < 60 ? ["second", 1]
       : seconds < 3600 ? ["minute", 60]
-      : seconds < 86400 ? ["hour", 3600]
-      : seconds < 2592000 ? ["day", 86400]
-      : seconds < 31536000 ? ["month", 2592000]
-      : ["year", 31536000];
+        : seconds < 86400 ? ["hour", 3600]
+          : seconds < 2592000 ? ["day", 86400]
+            : seconds < 31536000 ? ["month", 2592000]
+              : ["year", 31536000];
   const value = milliseconds > 0 ? Math.ceil(seconds / divisor) : -Math.floor(seconds / divisor);
   return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(value, unit);
 }
 
-export function ReadingTiming({ capturedAt, now, intervalMs, connected, live, i18n }: {
+export function ReadingTiming({ capturedAt, now, i18n }: {
   capturedAt?: string;
   now: number;
   intervalMs: number | null;
@@ -50,12 +50,7 @@ export function ReadingTiming({ capturedAt, now, intervalMs, connected, live, i1
   const at = capturedAt ? Date.parse(capturedAt) : NaN;
   const hasReading = Number.isFinite(at);
   const age = hasReading ? Math.max(0, now - at) : 0;
-  const remaining = intervalMs === null ? null : intervalMs - age;
-  const next = !connected ? i18n.t("waitingConnection")
-    : !hasReading || !live ? i18n.t("waitingReading")
-    : remaining === null ? i18n.t("learningCadence")
-    : remaining <= 0 ? i18n.t("expectedNow")
-    : i18n.t("nextEstimated", { time: relativeTime(remaining, i18n.locale) });
+
   return (
     <div className="reading-timing">
       <small>
@@ -65,7 +60,6 @@ export function ReadingTiming({ capturedAt, now, intervalMs, connected, live, i1
           </time>
         ) : i18n.t("noReadings")}
       </small>
-      <small>{i18n.t("nextUpdate")}: {next}</small>
     </div>
   );
 }

@@ -625,3 +625,12 @@ footer {
 .cell-content strong { font-size: clamp(18px, 2vw, 25px); white-space: nowrap; }
 .cell.tone-critical .cell-content strong, .cell.tone-caution .cell-content strong { color: var(--level-light); }
 @media (max-width: 560px) { .cell-content { gap: 10px; } .cell-content strong { font-size: 20px; } }
+
+.series-controls, .history-stats { display: flex; flex-wrap: wrap; gap: 12px 20px; margin: 12px 0; }
+.series-controls label { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.series-controls input { width: auto; }
+.history-stats { font-size: 13px; }
+.history-stats div { display: flex; flex-direction: column; gap: 4px; }
+.history-stats span { color: #96b1a6; }
+
+.history-actions { flex-wrap: wrap; }
