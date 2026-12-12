@@ -27,6 +27,8 @@ const en = {
   soc: "State of charge",
   capacity: "Remaining capacity",
   remaining: "remaining",
+  lowCharge: "Low charge",
+  cellScale: "Cell graphic shows voltage from 2.50 to 3.65 V, not state of charge. Colors are visual guides; BMS alarms report protection warnings.",
   originalCapacity: "Original capacity",
   batteryDetails: "Battery details",
   charging: "Charging",

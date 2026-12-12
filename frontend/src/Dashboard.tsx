@@ -24,6 +24,11 @@ import type {
 const number = (value: number | null | undefined, digits = 2) =>
   value == null ? "—" : value.toFixed(digits);
 
+const level = (value: number | null | undefined, low: number, caution: number) =>
+  value == null ? "unknown" : value <= low ? "critical" : value <= caution ? "caution" : "normal";
+const cellLevel = (voltage: number) =>
+  voltage <= 2.9 || voltage >= 3.65 ? "critical" : voltage <= 3.1 || voltage >= 3.55 ? "caution" : "normal";
+
 export function Overview({
   state,
   live,
@@ -73,16 +78,17 @@ export function Overview({
         </aside>
       )}
       <section className={`dashboard-grid ${live ? "" : "stale"}`} aria-label={t("overview")}>
-        <Gauge label={t("voltage")} value={bms?.pack_voltage_v} unit="V" min={20} max={29.2} digits={2} />
-        <Gauge label={t("current")} value={bms?.pack_current_a} unit="A" min={-125} max={125} digits={1} direction={t(bms?.pack_current_a == null ? "unknown" : bms.pack_current_a > 0 ? "charging" : bms.pack_current_a < 0 ? "discharging" : "standby")} />
-        <Gauge label={t("power")} value={bms?.pack_power_w} unit="W" min={-2500} max={2500} digits={0} direction={t(bms?.pack_power_w == null ? "unknown" : bms.pack_power_w > 0 ? "charging" : bms.pack_power_w < 0 ? "discharging" : "standby")} note={t("dischargeRating")} />
-        <article className="dashboard-card battery-card">
+        <Gauge label={t("voltage")} value={bms?.pack_voltage_v} unit="V" min={20} max={29.2} digits={2} tone={bms?.pack_voltage_v != null && bms.pack_voltage_v >= 29.2 ? "critical" : level(bms?.pack_voltage_v, 23.2, 24.8)} />
+        <Gauge label={t("current")} value={bms?.pack_current_a} unit="A" min={-125} max={125} digits={1} tone={bms?.pack_current_a == null ? "unknown" : bms.pack_current_a > 0 ? "charging" : Math.abs(bms.pack_current_a) >= 125 ? "critical" : Math.abs(bms.pack_current_a) >= 100 ? "caution" : "normal"} direction={t(bms?.pack_current_a == null ? "unknown" : bms.pack_current_a > 0 ? "charging" : bms.pack_current_a < 0 ? "discharging" : "standby")} />
+        <Gauge label={t("power")} value={bms?.pack_power_w} unit="W" min={-2500} max={2500} digits={0} tone={bms?.pack_power_w == null ? "unknown" : bms.pack_power_w > 0 ? "charging" : Math.abs(bms.pack_power_w) >= 2500 ? "critical" : Math.abs(bms.pack_power_w) >= 2000 ? "caution" : "normal"} direction={t(bms?.pack_power_w == null ? "unknown" : bms.pack_power_w > 0 ? "charging" : bms.pack_power_w < 0 ? "discharging" : "standby")} note={t("dischargeRating")} />
+        <article className={`dashboard-card battery-card tone-${level(bms?.soc_percent, 20, 40)}`}>
           <span className="card-label">{t("soc")}</span>
           <div className="battery-content">
             <div className="battery-icon" aria-hidden="true"><div style={{ height: `${Math.max(0, Math.min(100, bms?.soc_percent ?? 0))}%` }} /></div>
             <div><strong className="battery-value">{number(bms?.soc_percent, 0)}<small> %</small></strong>
               <p>{number(bms?.remaining_capacity_ah, 1)} Ah <span className="subtle">{t("remaining")}</span></p>
               <p className="subtle">{t("originalCapacity")}: 105 Ah</p>
+              {bms?.soc_percent != null && bms.soc_percent <= 20 && <p className="level-message">{t("lowCharge")}</p>}
             </div>
           </div>
         </article>
@@ -107,7 +113,7 @@ export function Overview({
           <div className="cell-grid">
             {bms.cells.map((cell) => (
               <div
-                className={`cell ${cell.index === bms.min_cell_index ? "lowest" : ""} ${cell.index === bms.max_cell_index ? "highest" : ""}`}
+                className={`cell tone-${cellLevel(cell.voltage_v)} ${cell.index === bms.min_cell_index ? "lowest" : ""} ${cell.index === bms.max_cell_index ? "highest" : ""}`}
                 key={cell.index}
               >
                 <div className="cell-label">
@@ -120,19 +126,16 @@ export function Overview({
                         : ""}
                   </small>
                 </div>
-                <strong>
-                  {cell.voltage_v.toFixed(3)} <small>V</small>
-                </strong>
-                <div className="cell-bar">
-                  <i
-                    style={{
-                      width: `${Math.max(0, Math.min(100, ((cell.voltage_v - 2.5) / (3.65 - 2.5)) * 100))}%`,
-                    }}
-                  />
+                <div className="cell-content">
+                  <div className="cell-battery" aria-hidden="true">
+                    <div className="cell-battery-fill" style={{ height: `${Math.max(0, Math.min(100, ((cell.voltage_v - 2.5) / (3.65 - 2.5)) * 100))}%` }} />
+                  </div>
+                  <strong>{cell.voltage_v.toFixed(3)} <small>V</small></strong>
                 </div>
               </div>
             ))}
           </div>
+          <p className="subtle">{t("cellScale")}</p>
           <p className="subtle">
             {t("nominal")}: {bms.nominal_capacity_ah.toFixed(1)} Ah · {t("cycleCapacity")}: {bms.cycle_capacity_ah.toFixed(1)} Ah · {t("balanceCurrent")}: {bms.balance_current_a.toFixed(3)} A
           </p>
@@ -142,16 +145,16 @@ export function Overview({
   );
 }
 
-function Gauge({ label, value, unit, min, max, digits, direction, note }: {
+function Gauge({ label, value, unit, min, max, digits, direction, note, tone }: {
   label: string; value: number | null | undefined; unit: string; min: number; max: number;
-  digits: number; direction?: string; note?: string;
+  digits: number; direction?: string; note?: string; tone: string;
 }) {
   const position = value == null ? null : Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
   const start = min < 0 ? 50 : 0;
   const from = position == null ? start : Math.min(start, position);
   const length = position == null ? 0 : Math.abs(position - start);
   return (
-    <article className="dashboard-card gauge-card">
+    <article className={`dashboard-card gauge-card tone-${tone}`}>
       <span className="card-label">{label}</span>
       <div className="gauge-visual">
         <svg viewBox="0 0 200 112" aria-hidden="true">

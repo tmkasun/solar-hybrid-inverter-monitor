@@ -597,3 +597,31 @@ footer {
   .dashboard-details { grid-template-columns: 1fr 1fr; }
   .dashboard-details div:last-child { grid-column: 1 / -1; }
 }
+
+/* Color indicates a visual range; BMS alarms remain the source of warnings. */
+.tone-normal { --level: #57d6b1; --level-light: #b6f6dd; --level-dark: #168469; }
+.tone-caution { --level: #efba5c; --level-light: #ffe2a1; --level-dark: #ae681a; }
+.tone-critical { --level: #f27d71; --level-light: #ffd0b7; --level-dark: #b93c3d; }
+.tone-charging { --level: #80b7ff; --level-light: #c7e1ff; --level-dark: #356ab0; }
+.tone-unknown { --level: #77938d; --level-light: #b5c6c1; --level-dark: #445d57; }
+.gauge-card, .battery-card, .cell { box-shadow: inset 0 1px 0 #ffffff0e, 0 6px 14px #0002; }
+.gauge-fill { stroke: var(--level); filter: drop-shadow(0 1px 3px color-mix(in srgb, var(--level) 45%, transparent)); }
+.gauge-track { stroke: #29423f; filter: drop-shadow(0 2px 1px #0008); }
+.gauge-reading strong, .battery-value { color: var(--level-light); text-shadow: 0 2px 8px #0007; }
+.level-message { color: var(--level-light); font-weight: 700; }
+.battery-icon, .cell-battery {
+  background: linear-gradient(105deg, #091b1e, #28423d 45%, #0b1e20);
+  border-color: #89a99f;
+  box-shadow: inset 2px 2px 5px #000a, inset -2px -2px 4px #ffffff12, 3px 5px 8px #0006;
+}
+.battery-icon div, .cell-battery-fill {
+  background: linear-gradient(90deg, var(--level-dark), var(--level-light) 42%, var(--level) 65%, var(--level-dark));
+  box-shadow: inset 0 2px 2px #ffffff80, 0 0 8px color-mix(in srgb, var(--level) 35%, transparent);
+}
+.cell-content { display: flex; align-items: center; gap: 16px; }
+.cell-battery { width: 32px; height: 58px; border: 2px solid #89a99f; border-radius: 5px; padding: 3px; position: relative; display: flex; align-items: end; flex-shrink: 0; }
+.cell-battery::before { content: ""; position: absolute; top: -6px; left: 8px; width: 12px; height: 4px; border-radius: 2px 2px 0 0; background: linear-gradient(#c3d9cf, #65847b); }
+.cell-battery-fill { width: 100%; border-radius: 2px; }
+.cell-content strong { font-size: clamp(18px, 2vw, 25px); white-space: nowrap; }
+.cell.tone-critical .cell-content strong, .cell.tone-caution .cell-content strong { color: var(--level-light); }
+@media (max-width: 560px) { .cell-content { gap: 10px; } .cell-content strong { font-size: 20px; } }

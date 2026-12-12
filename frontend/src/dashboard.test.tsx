@@ -28,15 +28,20 @@ describe("live dashboard", () => {
     expect(html).toContain("-3000");
     expect(html).toContain("-130.0");
     expect(html).toContain("Discharging");
+    expect(html).toContain("cell-battery");
+    expect(html).toContain("tone-critical");
+    expect(html).toContain("not state of charge");
     expect(html).toContain("Original capacity: 105 Ah");
     expect(html).toContain("Nominal: 100.0 Ah");
-    expect(html).toContain("width:0%");
-    expect(html).toContain("width:100%");
+    expect(html).toContain("height:0%");
+    expect(html).toContain("height:100%");
     expect(html).toContain("— / 24.0 / 25.0");
   });
   it("handles charging, stale and unavailable readings", () => {
     const charging = { ...state, telemetry: { ...telemetry, pack_current_a: 5, pack_power_w: 130 } };
     expect(render(charging, false)).toContain("Charging");
+    expect(render(charging, false)).toContain("tone-charging");
+    expect(render({ ...state, telemetry: { ...telemetry, soc_percent: 15 } })).toContain("Low charge");
     expect(render(charging, false)).toContain("dashboard-grid stale");
     const empty = render(null, false);
     expect(empty).toContain("Waiting for battery telemetry");
