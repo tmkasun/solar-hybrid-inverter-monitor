@@ -93,6 +93,14 @@ together: NimBLE 1.x can abort during Bluetooth controller initialization with
 newer Arduino frameworks, causing a reboot loop. S3/C3 builds and physical radio
 behavior have not been verified.
 
+The build applies checked compatibility fixes to the pinned MQTT/TCP sources via
+[`scripts/patch_mqtt.py`](scripts/patch_mqtt.py). TCP writes retain rejected bytes
+for retry; packet IDs are saved before enqueueing can destroy a packet; broker
+ACKs release the output queue immediately; and only a ping response clears its
+timeout. Forced TCP close aborts queued bytes so an abandoned connection cannot
+later take over a replacement MQTT session. The script is idempotent and stops
+the build if the expected source or library version changes.
+
 ## Configure the bridge
 
 Use PlatformIO Core (`pio`) or its VS Code extension. From the repository root:
@@ -123,6 +131,25 @@ example values before flashing. Configuration is compiled into the firmware;
 rebuild and upload after changing it. There is no runtime configuration portal.
 
 ## Build, flash, and monitor
+
+Application logs are also available over Wi-Fi on TCP port **2323**:
+
+```sh
+nc 192.168.0.240 2323
+# Or use the device hostname:
+nc jkbms-bridge-fc0c8225bf58.local 2323
+```
+
+Use the board's current address from the OLED or USB output. A connection replays
+up to 4 KB of recent application logs, including messages recorded before Wi-Fi
+connected, then streams new messages with uptime timestamps. USB output continues.
+Only one viewer is accepted at a time; disconnect with Ctrl+C. This is a plain,
+unauthenticated, read-only LAN service; incoming text cannot run commands.
+Slow viewers cannot block monitoring and are disconnected after five seconds
+without accepting pending logs. Oldest history is overwritten when the buffer
+fills. Wi-Fi loss closes the viewer; reconnect after Wi-Fi returns or a reboot.
+History is in RAM and is cleared by reboot. ROM boot messages, panic dumps, and
+internal library logs still require USB. Live delivery pauses during OTA transfers.
 
 All commands below run from the repository root:
 
@@ -245,6 +272,10 @@ fresh telemetry and balancer writes using a fresh settings read-back.
 - MQTT uses a chip-specific `jkbms-bridge-…` client ID, clean sessions, and a
   twenty-second keepalive. Retained `offline` is its Last Will. Both connection
   statuses are republished on reconnect, and command subscriptions are restored.
+  The broker must acknowledge the command subscription before health is published.
+  Current BLE state is published before bridge `online`, preventing initialization
+  against a retained state from a previous boot. Old queued status/ACK packets are
+  cleared on disconnect.
 - The frame queue has eight entries and the command queue four. Commands expire
   after one second; retained MQTT commands and payloads other than 20 bytes are
   rejected. Generation counters prevent queued traffic crossing reconnections.
@@ -279,6 +310,10 @@ switch; inspect fresh read-back before retrying.
 
 ```sh
 sh jkbms-esp32/test-framing.sh
+# After pio run has installed the pinned transport libraries:
+python3 jkbms-esp32/test-mqtt.py
+# Local socket integration checks (requires free localhost port 2323):
+python3 jkbms-esp32/test-wifi-logging.py
 ```
 
 The native tests need a C++ compiler and cover every telemetry/ACK split point,
@@ -287,6 +322,15 @@ recovery, plus local current decoding/checksums, startup request fixtures and
 ACK quarantine/retries, stale readings, carousel and melody timing, and timer
 rollover. Run `pio run` as well after firmware changes. These checks do not prove
 physical BLE reliability or control behavior on a particular BMS firmware.
+
+Log tests cover history replay, buffer eviction, short and rejected writes,
+read-only input, slow viewers, USB mirroring, and viewer/Wi-Fi reconnects.
+
+The MQTT test compiles the actual library queue/close methods against a controlled
+TCP sink, with address and undefined-behavior sanitizers. It covers rejected and
+partial TCP writes, packet lifetime, immediate queue release after broker ACKs,
+ping timeout preservation, and aborting abandoned TCP sessions. No board or
+running broker is required.
 
 For hardware acceptance, cold-boot without Wi-Fi or the server and compare OLED
 current against the JK app. Check the four-second screen hold and slide, all four
@@ -297,6 +341,8 @@ Wi-Fi/server access and verify raw MQTT telemetry and server switch read-back.
 - [`include/FrameAssembler.h`](include/FrameAssembler.h): transport-only frame assembly.
 - [`include/LocalStatus.h`](include/LocalStatus.h): minimal current codec, local startup and UI timing.
 - [`include/StatusUi.h`](include/StatusUi.h): OLED rendering and buzzer output.
+- [`src/BridgeLog.cpp`](src/BridgeLog.cpp): USB log mirroring and nonblocking Wi-Fi log service.
+- [`include/LogBuffer.h`](include/LogBuffer.h): bounded log history and viewer cursors.
 - [`test/framing.cpp`](test/framing.cpp): native framing checks.
 - [`../backend/app/jk02.py`](../backend/app/jk02.py): binary codec and command generation.
 - [`../backend/app/state.py`](../backend/app/state.py): cache, initialization, verified controls.

@@ -560,3 +560,40 @@ footer {
     flex-direction: column;
   }
 }
+
+/* Live battery dashboard */
+.dashboard-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.dashboard-card, .dashboard-details { background: linear-gradient(145deg, #182f34, #102126); border: 1px solid #ffffff12; border-radius: 12px; }
+.dashboard-card { padding: 20px; min-width: 0; }
+.card-label, .dashboard-details span { color: #a4beb5; font-size: 12px; }
+.gauge-visual { position: relative; margin: 12px auto 0; max-width: 230px; }
+.gauge-visual svg { display: block; width: 100%; overflow: visible; }
+.gauge-track, .gauge-fill { fill: none; stroke-width: 10; }
+.gauge-track { stroke: #31504b; }
+.gauge-fill { stroke: #57d6b1; stroke-linecap: butt; }
+.gauge-reading { position: absolute; bottom: 2px; width: 100%; text-align: center; white-space: nowrap; }
+.gauge-reading strong, .battery-value { font-family: "Space Grotesk", system-ui, sans-serif; font-size: clamp(22px, 2.6vw, 34px); font-weight: 500; letter-spacing: -1px; }
+.gauge-reading span, .battery-value small { color: #9bb7ad; font-size: 13px; margin-left: 4px; }
+.gauge-scale { display: flex; justify-content: space-between; color: #829e95; font-size: 10px; margin: 8px auto 0; max-width: 230px; }
+.gauge-caption { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 32px; margin-top: 12px; color: #8fdcc4; font-size: 12px; text-align: center; }
+.gauge-caption small { color: #9bb7ad; font-size: 10px; }
+.battery-content { display: flex; align-items: center; justify-content: center; gap: 20px; min-height: 170px; }
+.battery-content p { margin: 7px 0 0; font-size: 12px; }
+.battery-icon { width: 58px; height: 95px; border: 2px solid #80b9a8; border-radius: 7px; padding: 4px; display: flex; align-items: end; position: relative; flex-shrink: 0; }
+.battery-icon::before { content: ""; position: absolute; width: 22px; height: 5px; background: #80b9a8; top: -7px; left: 16px; border-radius: 3px 3px 0 0; }
+.battery-icon div { width: 100%; background: linear-gradient(#85e7c9, #39a885); border-radius: 2px; }
+.dashboard-details { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 16px; padding: 18px 20px; margin-bottom: 24px; }
+.dashboard-details div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dashboard-details strong { font-size: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.dashboard-details small { color: #9bb7ad; font-size: 11px; }
+.dashboard-grid.stale, .dashboard-details.stale { opacity: .55; }
+@media (max-width: 900px) { .dashboard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .dashboard-card { padding: 15px; }
+  .gauge-reading strong, .battery-value { font-size: 24px; }
+  .battery-content { gap: 12px; min-height: 140px; }
+  .battery-icon { width: 42px; height: 75px; }
+  .battery-icon::before { left: 9px; width: 20px; }
+  .dashboard-details { grid-template-columns: 1fr 1fr; }
+  .dashboard-details div:last-child { grid-column: 1 / -1; }
+}

@@ -41,20 +41,6 @@ export function Overview({
 }) {
   const t = i18n.t,
     bms = state?.telemetry;
-  const metrics: [string, string, string][] = [
-    [t("voltage"), number(bms?.pack_voltage_v, 3), "V"],
-    [t("current"), number(bms?.pack_current_a, 3), "A"],
-    [t("power"), number(bms?.pack_power_w, 1), "W"],
-    [t("soc"), number(bms?.soc_percent, 0), "%"],
-    [t("capacity"), number(bms?.remaining_capacity_ah, 1), "Ah"],
-    [t("cycles"), number(bms?.cycle_count, 0), ""],
-    [
-      t("temperatures"),
-      `${number(bms?.mos_temperature_c, 1)} / ${number(bms?.battery_t1_c, 1)} / ${number(bms?.battery_t2_c, 1)}`,
-      "°C · MOS / T1 / T2",
-    ],
-    [t("delta"), number(bms?.cell_delta_mv, 0), "mV"],
-  ];
   return (
     <>
       <div className={`section-heading ${live ? "" : "muted"}`}>
@@ -86,17 +72,25 @@ export function Overview({
           </ul>
         </aside>
       )}
-      <section
-        className={`metrics ${live ? "" : "stale"}`}
-        aria-label={t("overview")}
-      >
-        {metrics.map(([label, value, unit]) => (
-          <article className="metric" key={label}>
-            <span>{label}</span>
-            <strong>{value}</strong>
-            <small>{unit}</small>
-          </article>
-        ))}
+      <section className={`dashboard-grid ${live ? "" : "stale"}`} aria-label={t("overview")}>
+        <Gauge label={t("voltage")} value={bms?.pack_voltage_v} unit="V" min={20} max={29.2} digits={2} />
+        <Gauge label={t("current")} value={bms?.pack_current_a} unit="A" min={-125} max={125} digits={1} direction={t(bms?.pack_current_a == null ? "unknown" : bms.pack_current_a > 0 ? "charging" : bms.pack_current_a < 0 ? "discharging" : "standby")} />
+        <Gauge label={t("power")} value={bms?.pack_power_w} unit="W" min={-2500} max={2500} digits={0} direction={t(bms?.pack_power_w == null ? "unknown" : bms.pack_power_w > 0 ? "charging" : bms.pack_power_w < 0 ? "discharging" : "standby")} note={t("dischargeRating")} />
+        <article className="dashboard-card battery-card">
+          <span className="card-label">{t("soc")}</span>
+          <div className="battery-content">
+            <div className="battery-icon" aria-hidden="true"><div style={{ height: `${Math.max(0, Math.min(100, bms?.soc_percent ?? 0))}%` }} /></div>
+            <div><strong className="battery-value">{number(bms?.soc_percent, 0)}<small> %</small></strong>
+              <p>{number(bms?.remaining_capacity_ah, 1)} Ah <span className="subtle">{t("remaining")}</span></p>
+              <p className="subtle">{t("originalCapacity")}: 105 Ah</p>
+            </div>
+          </div>
+        </article>
+      </section>
+      <section className={`dashboard-details ${live ? "" : "stale"}`} aria-label={t("batteryDetails")}>
+        <div><span>{t("delta")}</span><strong>{number(bms?.cell_delta_mv, 0)} <small>mV</small></strong></div>
+        <div><span>{t("cycles")}</span><strong>{number(bms?.cycle_count, 0)}</strong></div>
+        <div><span>{t("temperatures")}</span><strong>{number(bms?.mos_temperature_c, 1)} / {number(bms?.battery_t1_c, 1)} / {number(bms?.battery_t2_c, 1)} <small>°C</small></strong><small>MOS / T1 / T2</small></div>
       </section>
       {bms && (
         <section className="panel">
@@ -132,7 +126,7 @@ export function Overview({
                 <div className="cell-bar">
                   <i
                     style={{
-                      width: `${Math.min(100, (cell.voltage_v / 4.5) * 100)}%`,
+                      width: `${Math.max(0, Math.min(100, ((cell.voltage_v - 2.5) / (3.65 - 2.5)) * 100))}%`,
                     }}
                   />
                 </div>
@@ -140,13 +134,35 @@ export function Overview({
             ))}
           </div>
           <p className="subtle">
-            {t("nominal")}: {bms.nominal_capacity_ah.toFixed(1)} Ah ·{" "}
-            {bms.cycle_capacity_ah.toFixed(1)} Ah total cycle capacity ·{" "}
-            {bms.balance_current_a.toFixed(3)} A balance current
+            {t("nominal")}: {bms.nominal_capacity_ah.toFixed(1)} Ah · {t("cycleCapacity")}: {bms.cycle_capacity_ah.toFixed(1)} Ah · {t("balanceCurrent")}: {bms.balance_current_a.toFixed(3)} A
           </p>
         </section>
       )}
     </>
+  );
+}
+
+function Gauge({ label, value, unit, min, max, digits, direction, note }: {
+  label: string; value: number | null | undefined; unit: string; min: number; max: number;
+  digits: number; direction?: string; note?: string;
+}) {
+  const position = value == null ? null : Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  const start = min < 0 ? 50 : 0;
+  const from = position == null ? start : Math.min(start, position);
+  const length = position == null ? 0 : Math.abs(position - start);
+  return (
+    <article className="dashboard-card gauge-card">
+      <span className="card-label">{label}</span>
+      <div className="gauge-visual">
+        <svg viewBox="0 0 200 112" aria-hidden="true">
+          <path className="gauge-track" d="M 15 100 A 85 85 0 0 1 185 100" pathLength="100" />
+          <path className="gauge-fill" d="M 15 100 A 85 85 0 0 1 185 100" pathLength="100" strokeDasharray={`${length} ${100 - length}`} strokeDashoffset={-from} />
+        </svg>
+        <div className="gauge-reading"><strong>{number(value, digits)}</strong><span>{unit}</span></div>
+      </div>
+      <div className="gauge-scale"><span>{min}</span>{min < 0 && <span>0</span>}<span>{max}</span></div>
+      <div className="gauge-caption">{direction && <span>{direction}</span>}{note && <small>{note}</small>}</div>
+    </article>
   );
 }
 

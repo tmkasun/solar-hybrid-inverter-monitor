@@ -8,6 +8,7 @@
 #include <esp_task_wdt.h>
 #include <esp_idf_version.h>
 #include <atomic>
+#include "BridgeLog.h"
 #include "FrameAssembler.h"
 #include "LocalStatus.h"
 #include "StatusUi.h"
@@ -28,10 +29,12 @@ NimBLERemoteCharacteristic* characteristic = nullptr;
 FrameAssembler assembler;
 std::atomic<bool> bleReady{false}, bridgeStatusDirty{false}, bmsStatusDirty{false}, cmdSubDirty{false};
 std::atomic<bool> mqttReady{false}, mqttConnecting{false}, bridgeOnlineAcked{false};
+std::atomic<bool> commandSubscribed{false}, subscriptionRejected{false};
 std::atomic<uint32_t> bleEpoch{0}, mqttEpoch{0};
 QueueHandle_t frames, commands, startupAcks, sounds;
 StatusUi statusUi;
 std::atomic<bool> wifiReady{false}, wifiEverConnected{false};
+uint32_t wifiRetryAt = 0;
 portMUX_TYPE currentMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE mqttMux = portMUX_INITIALIZER_UNLOCKED;
 uint16_t bridgeStatusPubId = 0, earlyPubAckId = 0;
@@ -43,7 +46,7 @@ std::atomic<bool> otaUpdating{false};
 
 void setupOta() {
   if (!OTA_PASSWORD[0]) {
-    Serial.println("OTA disabled: configure OTA_PASSWORD");
+    bridgeLog.println("OTA disabled: configure OTA_PASSWORD");
     return;
   }
   ArduinoOTA.setHostname(mqttId);
@@ -53,18 +56,18 @@ void setupOta() {
     // ArduinoOTA.handle() blocks during transfer, including network waits.
     // Keep the BLE worker watched while temporarily unwatching this task.
     ESP_ERROR_CHECK(esp_task_wdt_delete(nullptr));
-    Serial.println("OTA update started");
+    bridgeLog.println("OTA update started");
   });
-  ArduinoOTA.onEnd([]() { Serial.println("OTA complete; rebooting"); });
+  ArduinoOTA.onEnd([]() { bridgeLog.println("OTA complete; rebooting"); });
   ArduinoOTA.onError([](ota_error_t error) {
-    Serial.printf("OTA error: %u\n", static_cast<unsigned>(error));
+    bridgeLog.printf("OTA error: %u\n", static_cast<unsigned>(error));
   });
 }
 
 void handleOta() {
   if (!OTA_PASSWORD[0]) return;
   static bool started = false;
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!wifiReady) {
     if (started) ArduinoOTA.end();
     started = false;
     return;
@@ -72,7 +75,7 @@ void handleOta() {
   if (!started) {
     ArduinoOTA.begin();
     started = true;
-    Serial.printf("OTA ready: %s.local (%s), port 3232\n", mqttId,
+    bridgeLog.printf("OTA ready: %s.local (%s), port 3232\n", mqttId,
                   WiFi.localIP().toString().c_str());
   }
   ArduinoOTA.handle();
@@ -81,7 +84,7 @@ void handleOta() {
 }
 
 void connectionSound(LocalStatus::Sound sound) {
-  if (xQueueSend(sounds, &sound, 0) != pdTRUE) Serial.println("Sound queue full; dropping sound");
+  if (xQueueSend(sounds, &sound, 0) != pdTRUE) bridgeLog.println("Sound queue full; dropping sound");
 }
 
 void notification(NimBLERemoteCharacteristic*, uint8_t* data, size_t length, bool) {
@@ -99,7 +102,7 @@ void notification(NimBLERemoteCharacteristic*, uint8_t* data, size_t length, boo
     if (size == 20 && !bleReady) {
       bool accepted;
       if (LocalStatus::decodeAck(bytes, size, accepted)
-          && xQueueSend(startupAcks, &accepted, 0) != pdTRUE) Serial.println("Startup ACK queue full; dropping ACK");
+          && xQueueSend(startupAcks, &accepted, 0) != pdTRUE) bridgeLog.println("Startup ACK queue full; dropping ACK");
       return;
     }
     if (!mqttReady || !bleReady) return; // Never replay frames after an outage.
@@ -108,7 +111,7 @@ void notification(NimBLERemoteCharacteristic*, uint8_t* data, size_t length, boo
     frame.mqttGeneration = mqttEpoch;
     frame.length = size;
     memcpy(frame.bytes, bytes, size);
-    if (xQueueSend(frames, &frame, 0) != pdTRUE) Serial.println("Frame queue full; dropping frame");
+    if (xQueueSend(frames, &frame, 0) != pdTRUE) bridgeLog.println("Frame queue full; dropping frame");
   });
 }
 
@@ -119,6 +122,7 @@ class Callbacks : public NimBLEClientCallbacks {
     ++bleEpoch;
     currentReading.valid = false;
     portEXIT_CRITICAL(&currentMux);
+    bridgeLog.println("BMS BLE disconnected");
     if (wasReady) connectionSound(LocalStatus::Sound::BmsDown);
     bmsStatusDirty = true;
   }
@@ -131,13 +135,17 @@ bool initializeBms() {
   while (client->isConnected()) {
     esp_task_wdt_reset();
     bool accepted;
-    while (xQueueReceive(startupAcks, &accepted, 0) == pdTRUE) startup.acknowledge(accepted, millis());
+    while (xQueueReceive(startupAcks, &accepted, 0) == pdTRUE) {
+      bridgeLog.printf("BMS startup ACK: %s", accepted ? "accepted" : "rejected");
+      startup.acknowledge(accepted, millis());
+    }
     const auto action = startup.tick(millis());
     if (action == LocalStatus::Startup::Action::Ready) return true;
     if (action == LocalStatus::Startup::Action::Failed) return false;
     if (action == LocalStatus::Startup::Action::DeviceInfo || action == LocalStatus::Startup::Action::Settings) {
       uint8_t request[20];
       LocalStatus::startupRequest(action == LocalStatus::Startup::Action::DeviceInfo ? 0x97 : 0x96, request);
+      bridgeLog.printf("BMS startup read: 0x%02X", static_cast<unsigned>(request[4]));
       if (!characteristic->writeValue(request, sizeof(request), false)) return false;
     }
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -159,20 +167,32 @@ bool connectBms() {
       }
     }
     scan->clearResults();
-    if (!found) return false;
+    if (!found) {
+      bridgeLog.println("BMS not found during BLE scan");
+      return false;
+    }
   }
-  if (!client->connect(address, true)) return false;
+  bridgeLog.println("BMS BLE connecting");
+  if (!client->connect(address, true)) {
+    bridgeLog.printf("BMS BLE connect failed: error=%d", client->getLastError());
+    return false;
+  }
   auto service = client->getService(NimBLEUUID(static_cast<uint16_t>(0xFFE0)));
   characteristic = service ? service->getCharacteristic(NimBLEUUID(static_cast<uint16_t>(0xFFE1))) : nullptr;
   if (!characteristic || !characteristic->canNotify() || !characteristic->canWriteNoResponse()) {
+    bridgeLog.println("BMS BLE missing required FFE0/FFE1 properties");
     client->disconnect(); return false;
   }
   assembler.reset();
   const uint32_t generation = ++bleEpoch;
   xQueueReset(startupAcks);
-  if (!characteristic->subscribe(true, notification)) { client->disconnect(); return false; }
+  if (!characteristic->subscribe(true, notification)) {
+    bridgeLog.println("BMS BLE notification subscription failed");
+    client->disconnect();
+    return false;
+  }
   if (!initializeBms()) {
-    Serial.println("BMS local initialization failed; reconnecting");
+    bridgeLog.println("BMS local initialization failed; reconnecting");
     client->disconnect();
     return false;
   }
@@ -185,7 +205,7 @@ bool connectBms() {
   if (!stillConnected) return false;
   connectionSound(LocalStatus::Sound::BmsUp);
   bmsStatusDirty = true;
-  Serial.println("BMS BLE connected");
+  bridgeLog.println("BMS BLE connected");
   return true;
 }
 
@@ -226,7 +246,7 @@ void bleWorker(void*) {
       generation = bleEpoch.load();
       portEXIT_CRITICAL(&currentMux);
       if (current.stalled(millis(), generation, readyAt)) {
-        Serial.println("BMS telemetry stalled for 30s; reconnecting BLE");
+        bridgeLog.println("BMS telemetry stalled for 30s; reconnecting BLE");
         recovering = client->disconnect() == 0;
         vTaskDelay(pdMS_TO_TICKS(10));
         continue;
@@ -237,7 +257,9 @@ void bleWorker(void*) {
       if (bleReady && mqttReady && command.bleGeneration == bleEpoch
           && command.mqttGeneration == mqttEpoch && millis() - command.at < 1000) {
         // Server commands remain raw; only Python interprets switch registers.
-        characteristic->writeValue(command.bytes, sizeof(command.bytes), false);
+        if (!characteristic->writeValue(command.bytes, sizeof(command.bytes), false)) {
+          bridgeLog.println("BMS command BLE write failed");
+        }
       }
     }
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -276,24 +298,40 @@ void setup() {
     earlyPubAckId = 0;
     portEXIT_CRITICAL(&mqttMux);
     bridgeOnlineAcked = false;
+    commandSubscribed = false;
+    subscriptionRejected = false;
     bridgeStatusDirty = true;
     bmsStatusDirty = true;
     cmdSubDirty = true;
     ++mqttEpoch;
     mqttConnecting = false;
     mqttReady = true;
-    Serial.println("MQTT connected");
+    bridgeLog.println("MQTT connected");
   });
   mqtt.onDisconnect([](AsyncMqttClientDisconnectReason reason) {
     mqttReady = false;
     mqttConnecting = false;
     bridgeOnlineAcked = false;
+    commandSubscribed = false;
+    // AsyncMqttClient retains QoS 1 packets until the next CONNACK even with
+    // clean sessions. Drop old status/ACK packets before starting another one.
+    mqtt.clearQueue();
     portENTER_CRITICAL(&mqttMux);
     bridgeStatusPubId = 0;
     earlyPubAckId = 0;
     portEXIT_CRITICAL(&mqttMux);
     ++mqttEpoch;
-    Serial.printf("MQTT disconnected: %d\n", static_cast<int>(reason));
+    bridgeLog.printf("MQTT disconnected: %d\n", static_cast<int>(reason));
+  });
+  mqtt.onSubscribe([](uint16_t, uint8_t qos) {
+    if (!mqttReady) return;
+    if (qos <= 1) {
+      commandSubscribed = true;
+      bridgeLog.println("MQTT command subscription acknowledged");
+    } else {
+      subscriptionRejected = true;
+      bridgeLog.println("MQTT command subscription rejected");
+    }
   });
   mqtt.onPublish([](uint16_t packetId) {
     bool ackedOnline = false;
@@ -306,7 +344,7 @@ void setup() {
       earlyPubAckId = packetId;
     }
     portEXIT_CRITICAL(&mqttMux);
-    if (ackedOnline) Serial.println("MQTT bridge online acknowledged");
+    if (ackedOnline) bridgeLog.println("MQTT bridge online acknowledged");
   });
   mqtt.onMessage([](char* topic, char* payload, AsyncMqttClientMessageProperties properties,
                     size_t length, size_t index, size_t total) {
@@ -323,35 +361,54 @@ void setup() {
     memcpy(command.bytes + index, payload, length);
     received += length;
     if (received == 20) {
-      if (xQueueSend(commands, &command, 0) != pdTRUE) Serial.println("Command queue full; dropping command");
+      if (xQueueSend(commands, &command, 0) != pdTRUE) bridgeLog.println("Command queue full; dropping command");
       received = 0;
     }
   });
   WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
-    if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
-      wifiEverConnected = true;
-      if (!wifiReady.exchange(true)) connectionSound(LocalStatus::Sound::WifiUp);
-      Serial.printf("Wi-Fi connected (RSSI=%d dBm)\n", WiFi.RSSI());
-    } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
-      if (wifiReady.exchange(false)) connectionSound(LocalStatus::Sound::WifiDown);
-      Serial.printf("Wi-Fi disconnected: reason=%u\n",
-                    static_cast<unsigned>(info.wifi_sta_disconnected.reason));
+    if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+      const uint8_t reason = info.wifi_sta_disconnected.reason;
+      bridgeLog.printf("Wi-Fi disconnected: reason=%u%s\n", static_cast<unsigned>(reason),
+                      reason == WIFI_REASON_AUTH_EXPIRE ? " (authentication expired)"
+                      : reason == WIFI_REASON_ASSOC_LEAVE ? " (station left AP)" : "");
+    } else if (event == ARDUINO_EVENT_WIFI_STA_LOST_IP) {
+      bridgeLog.println("Wi-Fi IP address lost");
     }
   });
   WiFi.mode(WIFI_STA);
   // ESP-IDF 4.4 requires modem sleep for Wi-Fi/BLE coexistence.
   // Set Arduino's saved policy too, so reconnects keep the same mode.
   WiFi.setSleep(true);
+  WiFi.setAutoReconnect(true);
+  // Let begin() finish its initial scan/authentication/DHCP before fallback.
+  wifiRetryAt = millis() + 10000;
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_MIN_MODEM));
-  Serial.println("Initializing BLE (Wi-Fi modem sleep enabled)");
+  bridgeLog.println("Initializing BLE (Wi-Fi modem sleep enabled)");
   NimBLEDevice::init("");
-  Serial.println("BLE initialized");
+  bridgeLog.println("BLE initialized");
   xTaskCreate(bleWorker, "bms-ble", 8192, nullptr, 1, nullptr);
 }
 
 void loop() {
   esp_task_wdt_reset();
+  // IP events can be queued across a disconnect. Check the current association
+  // and IP together rather than announcing readiness from an old GOT_IP event.
+  wifi_ap_record_t accessPoint{};
+  const bool associated = esp_wifi_sta_get_ap_info(&accessPoint) == ESP_OK;
+  const IPAddress localIp = WiFi.localIP();
+  const bool networkReady = associated && WiFi.status() == WL_CONNECTED && uint32_t(localIp) != 0;
+  const bool wasWifiReady = wifiReady.exchange(networkReady);
+  if (networkReady && !wasWifiReady) {
+    wifiEverConnected = true;
+    connectionSound(LocalStatus::Sound::WifiUp);
+    bridgeLog.printf("Wi-Fi connected: IP=%s RSSI=%d dBm channel=%u\n",
+                    localIp.toString().c_str(), static_cast<int>(accessPoint.rssi),
+                    static_cast<unsigned>(accessPoint.primary));
+  } else if (!networkReady && wasWifiReady) {
+    connectionSound(LocalStatus::Sound::WifiDown);
+  }
+  bridgeLog.tick(millis(), wifiReady.load());
   handleOta();
   LocalStatus::Current current;
   portENTER_CRITICAL(&currentMux);
@@ -363,27 +420,44 @@ void loop() {
   static uint32_t diagnosticAt = 0;
   if (uint32_t(millis() - diagnosticAt) >= 10000) {
     diagnosticAt = millis();
-    Serial.printf("Health: uptime=%lu wifi=%d rssi=%d mqtt=%d onlineAck=%d ble=%d telemetryAgeMs=%lu free=%u maxAlloc=%u\n",
+    bridgeLog.printf("Health: uptime=%lu wifi=%d rssi=%d mqtt=%d onlineAck=%d ble=%d telemetryAgeMs=%lu free=%u maxAlloc=%u\n",
                   static_cast<unsigned long>(diagnosticAt), int(wifiReady.load()), WiFi.RSSI(),
                   int(mqttReady.load()), int(bridgeOnlineAcked.load()), int(bleReady.load()),
                   static_cast<unsigned long>(current.valid ? uint32_t(diagnosticAt - current.at) : UINT32_MAX),
                   ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   }
-  static uint32_t wifiRetry = 0, mqttRetry = 0, mqttBackoff = 1000, connectingAt = 0, healthThrottleAt = 0;
+  static uint32_t mqttRetry = 0, mqttBackoff = 1000, connectingAt = 0, healthThrottleAt = 0;
   static bool healthThrottle = false;
-  if (WiFi.status() != WL_CONNECTED) {
-    if (static_cast<int32_t>(millis() - wifiRetry) >= 0) {
-      WiFi.reconnect(); wifiRetry = millis() + 10000;
+  if (!networkReady) {
+    if (mqttReady || mqttConnecting) {
+      mqtt.disconnect(true);
+      mqttReady = false;
+      mqttConnecting = false;
+      mqttRetry = millis() + mqttBackoff;
+    }
+    if (!associated && static_cast<int32_t>(millis() - wifiRetryAt) >= 0) {
+      // reconnect() forcibly disconnects, interrupting authentication and DHCP.
+      // A direct connect request leaves the current attempt intact if busy.
+      const esp_err_t result = esp_wifi_connect();
+      bridgeLog.printf("Wi-Fi fallback connect: %s\n", esp_err_to_name(result));
+      wifiRetryAt = millis() + 10000;
     }
   } else if (!mqttReady && !mqttConnecting && static_cast<int32_t>(millis() - mqttRetry) >= 0) {
     mqttConnecting = true; connectingAt = millis();
+    bridgeLog.println("MQTT connecting");
     mqtt.connect();
     mqttRetry = millis() + mqttBackoff;
     mqttBackoff = min(mqttBackoff * 2, uint32_t(30000));
   }
   if (mqttConnecting && millis() - connectingAt > 10000) {
+    bridgeLog.println("MQTT connection attempt timed out");
     mqtt.disconnect(true);
     mqttConnecting = false;
+    mqttRetry = millis() + mqttBackoff;
+    mqttBackoff = min(mqttBackoff * 2, uint32_t(30000));
+  }
+  if (subscriptionRejected.exchange(false)) {
+    mqtt.disconnect(true);
     mqttRetry = millis() + mqttBackoff;
     mqttBackoff = min(mqttBackoff * 2, uint32_t(30000));
   }
@@ -400,10 +474,22 @@ void loop() {
           cmdSubDirty = true;
           healthThrottle = true;
           healthThrottleAt = millis();
-          Serial.println("MQTT command subscribe deferred");
+          bridgeLog.println("MQTT command subscribe deferred");
         }
       }
-      if (!healthThrottle && bridgeStatusDirty.exchange(false)) {
+      // Publish current BLE state before online; retained connected state may
+      // belong to the previous boot. The server can bootstrap on online.
+      if (!healthThrottle && commandSubscribed && bmsStatusDirty.exchange(false)) {
+        const bool bmsConnected = bleReady.load();
+        if (mqtt.publish("jkbms/bms/status", 1, true, bmsConnected ? "connected" : "disconnected") == 0) {
+          bmsStatusDirty = true;
+          healthThrottle = true;
+          healthThrottleAt = millis();
+          bridgeLog.printf("MQTT BMS status publish deferred (free=%u, maxAlloc=%u)\n",
+                        ESP.getFreeHeap(), ESP.getMaxAllocHeap());
+        }
+      }
+      if (!healthThrottle && commandSubscribed && bridgeStatusDirty.exchange(false)) {
         const uint16_t id = mqtt.publish("jkbms/bridge/status", 1, true, "online");
         if (id != 0) {
           bool ackedEarly = false;
@@ -416,22 +502,12 @@ void loop() {
             bridgeStatusPubId = id;
           }
           portEXIT_CRITICAL(&mqttMux);
-          if (ackedEarly) Serial.println("MQTT bridge online acknowledged");
+          if (ackedEarly) bridgeLog.println("MQTT bridge online acknowledged");
         } else {
           bridgeStatusDirty = true;
           healthThrottle = true;
           healthThrottleAt = millis();
-          Serial.printf("MQTT bridge status publish deferred (free=%u, maxAlloc=%u)\n",
-                        ESP.getFreeHeap(), ESP.getMaxAllocHeap());
-        }
-      }
-      if (!healthThrottle && bmsStatusDirty.exchange(false)) {
-        const bool bmsConnected = bleReady.load();
-        if (mqtt.publish("jkbms/bms/status", 1, true, bmsConnected ? "connected" : "disconnected") == 0) {
-          bmsStatusDirty = true;
-          healthThrottle = true;
-          healthThrottleAt = millis();
-          Serial.printf("MQTT BMS status publish deferred (free=%u, maxAlloc=%u)\n",
+          bridgeLog.printf("MQTT bridge status publish deferred (free=%u, maxAlloc=%u)\n",
                         ESP.getFreeHeap(), ESP.getMaxAllocHeap());
         }
       }
@@ -447,7 +523,7 @@ void loop() {
       if (id == 0 && (!publishFailureLogged || uint32_t(millis() - publishFailureAt) >= 1000)) {
         publishFailureLogged = true;
         publishFailureAt = millis();
-        Serial.printf("MQTT frame publish failed (bytes=%u, free=%u, maxAlloc=%u)\n",
+        bridgeLog.printf("MQTT frame publish failed (bytes=%u, free=%u, maxAlloc=%u)\n",
                       static_cast<unsigned>(frame.length), ESP.getFreeHeap(), ESP.getMaxAllocHeap());
       }
     }

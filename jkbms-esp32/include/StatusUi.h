@@ -5,6 +5,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <stdio.h>
+#include "BridgeLog.h"
 #include "LocalStatus.h"
 
 class StatusUi {
@@ -105,7 +106,7 @@ class StatusUi {
     const bool present = Wire.endTransmission() == 0;
     displayReady_ = present && canvas_.getBuffer()
                  && display_.begin(SSD1306_SWITCHCAPVCC, 0x3C, false, false);
-    if (!displayReady_) Serial.println("OLED unavailable; continuing without display");
+    if (!displayReady_) bridgeLog.println("OLED unavailable; continuing without display");
     carousel_.begin(millis());
     drawnAt_ = millis() - 250;
   }
